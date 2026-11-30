@@ -33,7 +33,8 @@ function time(ts: string | null): string {
  * the base before recording it. The first press is also what asks for location
  * permission, after which the silent check-in in the app layout keeps working
  * on its own. The gate's record (security) shows here too, and anyone on site
- * can check out.
+ * can check out. While the portal is open it also checks them out on its own
+ * once they are clearly away from the base (see AutoAttendance).
  */
 export function SelfCheckIn({ initial }: { initial: MyAttendance }) {
   const [pending, startTransition] = useStatusTransition("Saving…");
@@ -92,7 +93,9 @@ export function SelfCheckIn({ initial }: { initial: MyAttendance }) {
               {onSite
                 ? `Since ${time(initial.check_in_at)}, ${via}.`
                 : initial.status === "left"
-                  ? `You checked out at ${time(initial.check_out_at)}. Tap “I’m in” to check in again.`
+                  ? initial.auto_checked_out
+                    ? `Checked out automatically at ${time(initial.check_out_at)} when you left the base. You’re checked in again when you’re back.`
+                    : `You checked out at ${time(initial.check_out_at)}. Tap “I’m in” to check in again.`
                   : "Tap “I’m in” when you’re at the base — location must be on."}
             </p>
           </div>

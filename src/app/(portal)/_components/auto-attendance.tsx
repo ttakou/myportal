@@ -2,9 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { LogOut, MapPin, X } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { autoReconcileAttendance, selfCheckOut } from "@/app/(portal)/visitors/staff-actions";
+import { MapPin } from "lucide-react";
+import { autoReconcileAttendance } from "@/app/(portal)/visitors/staff-actions";
 
 const INTERVAL_MS = 30 * 60 * 1000; // re-check every 30 minutes while the app is open
 
@@ -41,13 +40,12 @@ async function locationGranted(): Promise<boolean> {
 /**
  * Background-ish geofence attendance: while the portal is open, every ~30 min
  * (and on open/resume) it reads the user's location and reconciles attendance —
- * auto-checking-in at the base, and flagging "looks like you've left" (never an
- * automatic check-out) when they drift out of range. Renders nothing until it
- * has something to show.
+ * checking them in at the base and out once they are clearly away (and back in
+ * if they return after an automatic check-out). Renders nothing until it has
+ * something to show.
  */
 export function AutoAttendance() {
   const router = useRouter();
-  const [leftPrompt, setLeftPrompt] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const busy = useRef(false);
 
@@ -59,14 +57,13 @@ export function AutoAttendance() {
       const coords = await getLocation();
       const res = await autoReconcileAttendance(coords);
       if (res.status === "checked_in") {
-        setLeftPrompt(false);
         setToast("Checked in automatically — you're at the base.");
         router.refresh();
         setTimeout(() => setToast(null), 6000);
-      } else if (res.status === "left_site") {
-        setLeftPrompt(true);
-      } else if (res.status === "on_site" || res.status === "away" || res.status === "done") {
-        setLeftPrompt(false);
+      } else if (res.status === "checked_out") {
+        setToast("Checked out automatically — you've left the base.");
+        router.refresh();
+        setTimeout(() => setToast(null), 6000);
       }
     } finally {
       busy.current = false;
@@ -89,39 +86,13 @@ export function AutoAttendance() {
     };
   }, [run]);
 
-  function checkOut() {
-    void (async () => {
-      const res = await selfCheckOut();
-      if (res.ok) {
-        setLeftPrompt(false);
-        router.refresh();
-      }
-    })();
-  }
-
-  if (!leftPrompt && !toast) return null;
+  if (!toast) return null;
 
   return (
     <div className="pointer-events-none fixed inset-x-0 bottom-20 z-50 flex flex-col items-center gap-2 px-4 md:bottom-6">
       {toast && (
         <div className="pointer-events-auto flex items-center gap-2 rounded-full border bg-card px-4 py-2 text-sm shadow-lg">
           <MapPin className="h-4 w-4 text-primary" /> {toast}
-        </div>
-      )}
-      {leftPrompt && (
-        <div className="pointer-events-auto flex items-center gap-3 rounded-lg border bg-card px-4 py-3 text-sm shadow-lg">
-          <MapPin className="h-4 w-4 shrink-0 text-amber-600" />
-          <span>Looks like you&apos;ve left the site. Check out?</span>
-          <Button size="sm" onClick={checkOut}>
-            <LogOut className="h-4 w-4" /> Check out
-          </Button>
-          <button
-            onClick={() => setLeftPrompt(false)}
-            className="rounded p-1 text-muted-foreground hover:text-foreground"
-            aria-label="Dismiss"
-          >
-            <X className="h-4 w-4" />
-          </button>
         </div>
       )}
     </div>
