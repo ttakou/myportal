@@ -32,6 +32,8 @@ export type MyAttendance = {
   check_out_at: string | null;
   /** "guard" when security recorded it at the gate, "self" from the app. */
   check_in_method: "guard" | "self" | null;
+  /** Today's check-out was the automatic one (left the base area). */
+  auto_checked_out: boolean;
 };
 
 /** A staff member currently checked in — for the emergency muster. */

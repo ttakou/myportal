@@ -9,22 +9,22 @@ import { requireModule } from "@/lib/permissions-server";
 import { today } from "@/lib/canteen";
 import { distanceMeters, formatDistance, getBaseGeofence } from "@/lib/geo";
 import { getMyAttendance } from "@/lib/staff-attendance";
+import { AUTO_CHECKOUT_NOTE, reconcileAction } from "@/lib/attendance-reconcile";
 import type { ActionResult } from "@/types/actions";
 
 export type ReconcileStatus =
-  | "checked_in" // was away + in range → auto checked in
-  | "left_site" // on site but now out of range → flag "looks like you left"
+  | "checked_in" // not in (or auto-checked-out) + in range → checked in
+  | "checked_out" // on site but clearly out of range → checked out automatically
   | "on_site" // on site and still in range → nothing
   | "away" // not checked in and out of range → nothing
-  | "done" // already checked out today → nothing
+  | "done" // checked out today (by themselves or the gate) → nothing
   | "no_location"; // no coords / not signed in
 
 /**
  * Periodic geofence reconcile for the signed-in user (called from the client
- * every ~30 min and on app open). Auto-checks-in when they're within the base
- * geofence and haven't checked in today; when they're on site but have drifted
- * out of range (with hysteresis) it only FLAGS "looks like you left" — it never
- * auto-checks-out. Never re-checks-in after they've checked out for the day.
+ * every ~30 min and on app open). Checks them in at the base, checks them out
+ * automatically once they are clearly away, and back in if they return after
+ * an automatic check-out. The rules are in lib/attendance-reconcile.ts.
  */
 export async function autoReconcileAttendance(
   coords: { lat: number; lng: number } | null,
@@ -36,25 +36,25 @@ export async function autoReconcileAttendance(
   const fence = getBaseGeofence();
   const dist = distanceMeters(coords, fence);
   const att = await getMyAttendance();
+  const action = reconcileAction({
+    status: att.status,
+    distanceM: dist,
+    radiusM: fence.radiusM,
+    checkInAt: att.check_in_at,
+    autoCheckedOut: att.auto_checked_out,
+    now: Date.now(),
+  });
 
-  if (att.status === "away") {
-    if (dist <= fence.radiusM) {
-      const res = await recordCheckIn(user.id, "self", coords);
-      return res.ok
-        ? { ok: true, status: "checked_in", distanceM: dist }
-        : { ok: false, status: "away", distanceM: dist };
-    }
-    return { ok: true, status: "away", distanceM: dist };
+  if (action === "check_in") {
+    const res = await recordCheckIn(user.id, "self", coords);
+    return res.ok ? { ok: true, status: "checked_in", distanceM: dist } : { ok: false, status: att.status === "left" ? "done" : "away", distanceM: dist };
   }
-
-  if (att.status === "on_site") {
-    // Hysteresis: only flag once clearly outside (1.2× radius) to avoid GPS jitter.
-    if (dist > fence.radiusM * 1.2) return { ok: true, status: "left_site", distanceM: dist };
-    return { ok: true, status: "on_site", distanceM: dist };
+  if (action === "check_out") {
+    const res = await recordCheckOut(user.id, AUTO_CHECKOUT_NOTE);
+    return res.ok ? { ok: true, status: "checked_out", distanceM: dist } : { ok: false, status: "on_site", distanceM: dist };
   }
-
-  // status === "left" → done for the day; don't auto re-check-in.
-  return { ok: true, status: "done", distanceM: dist };
+  const status: ReconcileStatus = att.status === "on_site" ? "on_site" : att.status === "left" ? "done" : "away";
+  return { ok: true, status, distanceM: dist };
 }
 
 function revalidate() {
