@@ -153,7 +153,7 @@ export default async function DashboardPage() {
         </section>
       )}
 
-      {/* Self check-in — geofenced to the base ("I'm in") */}
+      {/* Self check-in for every user: "I'm in" at the base, or the gate's record */}
       <SelfCheckIn initial={myAttendance} />
 
       {/* Line managers: who in their line is in today. */}
