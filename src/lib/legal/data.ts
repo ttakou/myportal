@@ -645,3 +645,58 @@ export async function getKpis(f: { from: string; to: string; category?: string; 
   if (error || !data) return null;
   return data as import("./reports").Kpis;
 }
+
+// ---------------------------------------------------------------------------
+// Advisory requests and powers of attorney (Release 2)
+// ---------------------------------------------------------------------------
+
+export interface AdviceRequest {
+  id: string; ref: string; title: string; category: string; department: string | null; urgency: string;
+  requested_outcome: string; details: string | null; contract_ref: string | null; contract_version: string | null;
+  confidentiality: Confidentiality; status: string; requester_id: string; requester_name: string;
+  assignee_id: string | null; assignee_name: string | null; acknowledged_at: string | null; target_date: string | null;
+  delivered_at: string | null; closed_at: string | null; satisfaction: number | null; feedback: string | null;
+  matter_id: string | null; created_at: string; updated_at: string;
+}
+export interface AdviceMessage { id: string; kind: "question" | "reply" | "note"; body: string; author_id: string; author_name: string; created_at: string }
+export interface AdviceOpinion { id: string; version: number; body: string; status: "draft" | "approved"; prepared_by: string; prepared_by_name: string; approved_by_name: string | null; approved_at: string | null; created_at: string }
+
+const ADVICE_COLUMNS = "*, requester:profiles!legal_advice_requests_requester_id_fkey(full_name, email), assignee:profiles!legal_advice_requests_assignee_id_fkey(full_name, email)";
+const toAdvice = (r: Row): AdviceRequest => ({ ...(r as AdviceRequest), requester_name: personName(r.requester), assignee_name: r.assignee ? personName(r.assignee) : null });
+
+export async function listAdvice(): Promise<AdviceRequest[]> {
+  const supabase = createClient();
+  const { data } = await supabase.from("legal_advice_requests").select(ADVICE_COLUMNS).order("created_at", { ascending: false }).limit(2000);
+  return ((data ?? []) as Row[]).map(toAdvice);
+}
+
+export async function getAdvice(id: string): Promise<(AdviceRequest & { messages: AdviceMessage[]; opinions: AdviceOpinion[] }) | null> {
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
+  const supabase = createClient();
+  const { data } = await supabase.from("legal_advice_requests").select(ADVICE_COLUMNS).eq("id", id).maybeSingle();
+  if (!data) return null;
+  const [m, o] = await Promise.all([
+    supabase.from("legal_advice_messages").select("id, kind, body, author_id, created_at, author:profiles!legal_advice_messages_author_id_fkey(full_name, email)").eq("request_id", id).order("created_at"),
+    supabase
+      .from("legal_advice_opinions")
+      .select("id, version, body, status, prepared_by, approved_at, created_at, p:profiles!legal_advice_opinions_prepared_by_fkey(full_name, email), a:profiles!legal_advice_opinions_approved_by_fkey(full_name, email)")
+      .eq("request_id", id)
+      .order("version", { ascending: false }),
+  ]);
+  return {
+    ...toAdvice(data as Row),
+    messages: ((m.data ?? []) as Row[]).map((x) => ({ ...(x as AdviceMessage), author_name: personName(x.author) })),
+    opinions: ((o.data ?? []) as Row[]).map((x) => ({ ...(x as AdviceOpinion), prepared_by_name: personName(x.p), approved_by_name: x.a ? personName(x.a) : null })),
+  };
+}
+
+export interface PowerOfAttorney {
+  id: string; ref: string; holder_name: string; holder_id: string | null; grantor: string; scope: string; limits: string | null;
+  issued_on: string; expires_on: string | null; status: "active" | "revoked"; revoked_on: string | null; revoke_reason: string | null; document_ref: string | null;
+}
+
+export async function listPowers(): Promise<PowerOfAttorney[]> {
+  const supabase = createClient();
+  const { data } = await supabase.from("legal_powers").select("id, ref, holder_name, holder_id, grantor, scope, limits, issued_on, expires_on, status, revoked_on, revoke_reason, document_ref").order("status").order("expires_on", { ascending: true, nullsFirst: false });
+  return (data ?? []) as PowerOfAttorney[];
+}

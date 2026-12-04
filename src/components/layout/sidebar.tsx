@@ -21,7 +21,7 @@ import { hasPermission } from "@/lib/permissions";
 import { getGrcAccess, level as grcLevel, type GrcAccess } from "@/lib/grc/access";
 import { grcSubmenu, type GrcMenuLevels } from "@/app/(portal)/grc/_components/grc-views";
 import { getLegalAccess, level as legalLevel, type LegalAccess } from "@/lib/legal/access";
-import { legalSubmenu } from "@/app/(portal)/legal/_components/legal-views";
+import { legalSubmenu, MENU_CAPS as LEGAL_MENU_CAPS, type LegalMenuLevels } from "@/app/(portal)/legal/_components/legal-views";
 import { NavLinks, type NavLink } from "./nav-links";
 
 /**
@@ -223,14 +223,7 @@ export async function Sidebar({
       name: "MyLegal",
       href: "/legal",
       icon: "Gavel",
-      subItems: legalSubmenu({
-        "matters.edit": legalLevel(legal, "matters.edit"),
-        "access.manage": legalLevel(legal, "access.manage"),
-        "log.view": legalLevel(legal, "log.view"),
-        "finance.view": legalLevel(legal, "finance.view"),
-        "counsel.manage": legalLevel(legal, "counsel.manage"),
-        "reports.view": legalLevel(legal, "reports.view"),
-      }),
+      subItems: legalSubmenu(Object.fromEntries(LEGAL_MENU_CAPS.map((c) => [c, legalLevel(legal, c)])) as LegalMenuLevels),
     });
   }
 

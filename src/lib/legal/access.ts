@@ -23,6 +23,10 @@ export type LegalCap =
   | "exposure.approve"
   | "counsel.manage"
   | "settlement.approve"
+  | "advice.request"
+  | "advice.handle"
+  | "advice.approve"
+  | "poa.manage"
   | "reports.view"
   | "reports.export"
   | "access.manage"
@@ -39,6 +43,10 @@ export const LEGAL_CAPS: { cap: LegalCap; label: string }[] = [
   { cap: "finance.approve", label: "Approve provisions / reconcile (Finance)" },
   { cap: "settlement.approve", label: "Approve settlements (delegated authority)" },
   { cap: "counsel.manage", label: "Manage external firms" },
+  { cap: "advice.request", label: "Submit legal requests (Assigned = own)" },
+  { cap: "advice.handle", label: "Handle legal requests" },
+  { cap: "advice.approve", label: "Approve & release opinions" },
+  { cap: "poa.manage", label: "Manage powers of attorney" },
   { cap: "reports.view", label: "Dashboards (All = organisation totals)" },
   { cap: "reports.export", label: "Export" },
   { cap: "access.manage", label: "Manage access list" },

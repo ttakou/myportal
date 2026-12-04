@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { requireLegal } from "@/lib/legal/access";
+import { redirect } from "next/navigation";
+import { level, requireLegal } from "@/lib/legal/access";
 import { getSettings, listDeadlines, listMatters, listMyTasks } from "@/lib/legal/data";
 import { daysBetween, isOverdue, localDay } from "@/lib/legal/calendar";
 import { reviewDue, STAGE_LABEL, OPEN_STAGES } from "@/lib/legal/workflow";
@@ -8,6 +9,8 @@ import { Card, ConfidentialityTag, fmtDate, RiskBadge } from "./_components/ui";
 /** Portfolio overview of the matters the user may see (spec §11 indicators that stage 1 can compute). */
 export default async function LegalOverview() {
   const access = await requireLegal("/legal");
+  // People without case access (e.g. business requesters) land on their legal requests.
+  if (level(access, "matters.view") === "none") redirect(level(access, "advice.request") !== "none" || level(access, "advice.handle") !== "none" ? "/legal/advice" : level(access, "finance.view") !== "none" ? "/legal/finance" : "/legal/reports");
   const [matters, settings, tasks, deadlines] = await Promise.all([
     listMatters(),
     getSettings(),
