@@ -6,6 +6,7 @@ import type { ActionResult } from "@/types/actions";
 import { getLegalAccess, legalLog, level, type LegalAccess, type LegalCap, type LegalLevel } from "@/lib/legal/access";
 import { possibleDuplicates, CLOSURE_ITEMS, MANUAL_CHRONO_KINDS, OPEN_STAGES } from "@/lib/legal/workflow";
 import { listMatters } from "@/lib/legal/data";
+import { DEFAULT_TZ, parseReminderDays, toInstant } from "@/lib/legal/calendar";
 
 /**
  * MyLegal server actions. Each checks the MyLegal access list first and runs
@@ -492,7 +493,7 @@ export async function setRolePermission(roleKey: string, cap: LegalCap, value: L
   return { ok: true };
 }
 
-export async function saveSettings(v: { categories: string[]; courts: string[]; departments: string[]; reviewMonths: number }): Promise<ActionResult> {
+export async function saveSettings(v: { categories: string[]; courts: string[]; departments: string[]; reviewMonths: number; reminderDays: string }): Promise<ActionResult> {
   const a = await manager();
   if (!a) return NOT_ALLOWED;
   const list = (x: string[], max: number) => [...new Set((x ?? []).map((s) => clean(s, 120)).filter(Boolean))].slice(0, max);
@@ -500,14 +501,104 @@ export async function saveSettings(v: { categories: string[]; courts: string[]; 
   if (!(months >= 1 && months <= 24)) return { ok: false, error: "Review cycle: 1 to 24 months." };
   const categories = list(v.categories, 60);
   if (!categories.length) return { ok: false, error: "Keep at least one category." };
+  const reminderDays = parseReminderDays(v.reminderDays ?? "");
+  if (!reminderDays) return { ok: false, error: "Default reminder days: whole numbers from 0 to 365, e.g. 30, 15, 7, 3, 1." };
   const tenant = await tenantId();
   const supabase = createClient();
   const { data, error } = await supabase
     .from("legal_settings")
-    .update({ categories, courts: list(v.courts, 200), departments: list(v.departments, 60), review_months: months })
+    .update({ categories, courts: list(v.courts, 200), departments: list(v.departments, 60), review_months: months, reminder_days: reminderDays })
     .eq("tenant_id", tenant)
     .select("tenant_id");
   if (error || !data?.length) return { ok: false, error: "Could not save." };
   refresh();
+  return { ok: true };
+}
+
+// ---------------------------------------------------------------------------
+// Court calendar (CAL-01..03)
+// ---------------------------------------------------------------------------
+
+const DEADLINE_KINDS = ["hearing", "filing", "appeal", "court_order", "limitation", "meeting", "other"] as const;
+
+export interface DeadlineInput {
+  kind: string;
+  title: string;
+  date: string;
+  time?: string;
+  allDay: boolean;
+  location?: string;
+  source: string;
+  required: boolean;
+  ownerId: string;
+  proceedingId?: string;
+  reminderDays: string;
+}
+
+export async function addDeadline(matterId: string, v: DeadlineInput): Promise<ActionResult> {
+  if (!(await member()) || !isUuid(matterId)) return NOT_ALLOWED;
+  const kind = oneOf(v.kind, DEADLINE_KINDS);
+  if (!kind || clean(v.title).length < 3) return { ok: false, error: "Give the kind of date and a short description." };
+  const due = toInstant(v.date, v.time ?? null, !!v.allDay);
+  if (!due) return { ok: false, error: v.allDay ? "Enter the date." : "Enter the date and the time (or tick “all day”)." };
+  if (!clean(v.source)) return { ok: false, error: "Give the source of the date (summons, court order, notice…)." };
+  if (!isUuid(v.ownerId)) return { ok: false, error: "Choose who is responsible." };
+  const days = parseReminderDays(v.reminderDays ?? "");
+  if (!days) return { ok: false, error: "Reminder days: whole numbers from 0 to 365, e.g. 30, 15, 7, 3, 1." };
+  const supabase = createClient();
+  const { data: sees } = await supabase.rpc("legal_matter_visible_to", { p_profile: v.ownerId, p_matter: matterId });
+  if (!sees) return { ok: false, error: "The person responsible must have access to this matter." };
+  const tenant = await tenantId();
+  const { error } = await supabase.from("legal_deadlines").insert({
+    tenant_id: tenant,
+    matter_id: matterId,
+    proceeding_id: isUuid(v.proceedingId) ? v.proceedingId : null,
+    kind,
+    title: clean(v.title, 300),
+    due_at: due,
+    all_day: !!v.allDay,
+    timezone: DEFAULT_TZ,
+    location: clean(v.location, 300) || null,
+    source: clean(v.source, 500),
+    required: !!v.required,
+    owner_id: v.ownerId,
+    reminder_days: days,
+  });
+  if (error) return dbError(error, "Not allowed on this matter.");
+  refresh(matterId);
+  revalidatePath("/legal/calendar");
+  return { ok: true };
+}
+
+export async function verifyDeadline(id: string, matterId: string): Promise<ActionResult> {
+  if (!(await member()) || !isUuid(id)) return NOT_ALLOWED;
+  const supabase = createClient();
+  const { error } = await supabase.rpc("legal_verify_deadline", { p_deadline: id });
+  if (error) return { ok: false, error: error.message };
+  refresh(matterId);
+  revalidatePath("/legal/calendar");
+  return { ok: true };
+}
+
+export async function rescheduleDeadline(id: string, matterId: string, v: { date: string; time?: string; allDay: boolean; reason: string; source: string }): Promise<ActionResult> {
+  if (!(await member()) || !isUuid(id)) return NOT_ALLOWED;
+  const due = toInstant(v.date, v.time ?? null, !!v.allDay);
+  if (!due) return { ok: false, error: "Enter the new date (and time)." };
+  if (!clean(v.reason) || !clean(v.source)) return { ok: false, error: "Give the reason and the source of the new date." };
+  const supabase = createClient();
+  const { error } = await supabase.rpc("legal_reschedule_deadline", { p_deadline: id, p_due: due, p_all_day: !!v.allDay, p_reason: clean(v.reason, 1000), p_source: clean(v.source, 500) });
+  if (error) return { ok: false, error: error.message };
+  refresh(matterId);
+  revalidatePath("/legal/calendar");
+  return { ok: true };
+}
+
+export async function closeDeadline(id: string, matterId: string, outcome: "completed" | "cancelled", note: string): Promise<ActionResult> {
+  if (!(await member()) || !isUuid(id) || !["completed", "cancelled"].includes(outcome)) return NOT_ALLOWED;
+  const supabase = createClient();
+  const { error } = await supabase.rpc("legal_close_deadline", { p_deadline: id, p_outcome: outcome, p_note: clean(note, 2000) });
+  if (error) return { ok: false, error: error.message };
+  refresh(matterId);
+  revalidatePath("/legal/calendar");
   return { ok: true };
 }

@@ -191,12 +191,13 @@ export function PermissionSelect({ roleKey, cap, value, locked }: { roleKey: str
   );
 }
 
-export function SettingsForm({ categories, courts, departments, reviewMonths }: { categories: string[]; courts: string[]; departments: string[]; reviewMonths: number }) {
+export function SettingsForm({ categories, courts, departments, reviewMonths, reminderDays }: { categories: string[]; courts: string[]; departments: string[]; reviewMonths: number; reminderDays: number[] }) {
   const router = useRouter();
   const [c, setC] = useState(categories.join("\n"));
   const [ct, setCt] = useState(courts.join("\n"));
   const [d, setD] = useState(departments.join("\n"));
   const [m, setM] = useState(String(reviewMonths));
+  const [rd, setRd] = useState(reminderDays.join(", "));
   const [msg, setMsg] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const ta = "w-full rounded-md border bg-background px-2 py-1.5 text-sm";
@@ -209,14 +210,18 @@ export function SettingsForm({ categories, courts, departments, reviewMonths }: 
         Assessment review cycle (months)
         <input type="number" min={1} max={24} value={m} onChange={(e) => setM(e.target.value)} className={field} />
       </label>
-      <div className="flex items-end gap-3 md:col-span-2">
+      <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+        Default reminder days before a deadline
+        <input value={rd} onChange={(e) => setRd(e.target.value)} className={field} placeholder="30, 15, 7, 3, 1" />
+      </label>
+      <div className="flex items-end gap-3">
         <Button
           type="button"
           size="sm"
           disabled={pending}
           onClick={() =>
             start(async () => {
-              const res = await saveSettings({ categories: c.split("\n"), courts: ct.split("\n"), departments: d.split("\n"), reviewMonths: Number(m) });
+              const res = await saveSettings({ categories: c.split("\n"), courts: ct.split("\n"), departments: d.split("\n"), reviewMonths: Number(m), reminderDays: rd });
               setMsg(res.ok ? "Saved." : res.error ?? "Could not save.");
               if (res.ok) router.refresh();
             })

@@ -9,6 +9,7 @@ export function LegalNav({ manage, trail }: { manage: boolean; trail: boolean })
   const links = [
     { href: "/legal", label: "Overview", exact: true },
     { href: "/legal/matters", label: "Litigation register" },
+    { href: "/legal/calendar", label: "Court calendar" },
     ...(manage ? [{ href: "/legal/access", label: "Access & settings" }] : []),
     ...(trail ? [{ href: "/legal/trail", label: "Audit trail" }] : []),
   ];
@@ -30,7 +31,7 @@ export function LegalNav({ manage, trail }: { manage: boolean; trail: boolean })
           </Link>
         );
       })}
-      <span className="ml-auto hidden text-xs text-muted-foreground md:inline">Coming next: Court calendar · Documents & legal hold · Exposure & counsel · Reports</span>
+      <span className="ml-auto hidden text-xs text-muted-foreground md:inline">Coming next: Documents & legal hold · Exposure & counsel · Reports</span>
     </nav>
   );
 }

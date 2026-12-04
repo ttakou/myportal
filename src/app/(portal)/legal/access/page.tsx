@@ -94,7 +94,7 @@ export default async function LegalAccessPage() {
       </Card>
 
       <Card title="Settings">
-        <SettingsForm categories={settings.categories} courts={settings.courts} departments={settings.departments} reviewMonths={settings.reviewMonths} />
+        <SettingsForm categories={settings.categories} courts={settings.courts} departments={settings.departments} reviewMonths={settings.reviewMonths} reminderDays={settings.reminderDays} />
       </Card>
 
       <Card title="Safeguards (always on)">
