@@ -289,6 +289,61 @@ export async function revokeAccess(grantId: string, reason: string): Promise<Act
   return { ok: true };
 }
 
+/**
+ * Change an active grant's role, departments, end date or note. The reason is
+ * required and recorded with the before/after values in the audit trail.
+ * MyGRC must keep at least one owner whose access does not lapse.
+ */
+export async function updateAccess(
+  grantId: string,
+  input: { roleKey: string; departments: string[] | null; validUntil: string | null; note?: string; reason: string },
+): Promise<ActionResult> {
+  const a = await manager();
+  if (!a) return NOT_ALLOWED;
+  if (!/^[0-9a-f-]{36}$/i.test(grantId)) return NOT_ALLOWED;
+  const why = clean(input.reason, 500);
+  if (!why) return { ok: false, error: "Give the reason for the change." };
+  const roleKey = clean(input.roleKey, 40);
+  if (!roleKey) return { ok: false, error: "Choose a role." };
+  const until = dateOrNull(input.validUntil);
+  if (input.validUntil && !until) return { ok: false, error: "Enter a valid end date." };
+  if (until && until < new Date().toISOString().slice(0, 10)) return { ok: false, error: "The end date is in the past; use Remove to end access now." };
+
+  const supabase = createClient();
+  const { data: g } = await supabase.from("grc_access").select("id, profile_id, role_key, revoked_at").eq("id", grantId).maybeSingle();
+  if (!g || g.revoked_at) return { ok: false, error: "Grant not found." };
+  const { data: role } = await supabase.from("grc_roles").select("key, name").eq("key", roleKey).maybeSingle();
+  if (!role) return { ok: false, error: "Role not found." };
+
+  // Taking away owner rights, or putting an end date on them, must leave another lasting owner.
+  if (g.role_key === "owner" && (roleKey !== "owner" || until)) {
+    const { count } = await supabase
+      .from("grc_access")
+      .select("id", { count: "exact", head: true })
+      .eq("role_key", "owner")
+      .is("revoked_at", null)
+      .is("valid_until", null)
+      .neq("id", grantId);
+    if ((count ?? 0) < 1) return { ok: false, error: "MyGRC must keep at least one owner without an end date." };
+  }
+
+  const { data, error } = await supabase
+    .from("grc_access")
+    .update({
+      role_key: roleKey,
+      departments: input.departments && input.departments.length ? input.departments.map((d) => clean(d, 80)) : null,
+      valid_until: until ? `${until}T23:59:59Z` : null,
+      note: clean(input.note, 500) || null,
+    })
+    .eq("id", grantId)
+    .select("id");
+  if (error) return { ok: false, error: error.code === "23505" ? "This person already holds that role." : error.message };
+  if (!data?.length) return NOT_ALLOWED;
+  await grcLog("workflow", "grc_access", grantId, null, `Access changed to ${role.name as string}: ${why}`);
+  refresh();
+  return { ok: true };
+}
+
 const LEVELS: GrcLevel[] = ["all", "scoped", "own", "none"];
 
 export async function setRolePermission(roleKey: string, cap: GrcCap, value: GrcLevel): Promise<ActionResult> {

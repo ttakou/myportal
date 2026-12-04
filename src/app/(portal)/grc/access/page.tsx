@@ -1,7 +1,7 @@
 import { GRC_CAPS, requireGrcCap, type GrcLevel } from "@/lib/grc/access";
 import { getAccessAdmin, getSettings, listPeople } from "@/lib/grc/data";
 import { Card, fmtDate } from "../_components/bits";
-import { GrantForm, PermissionSelect, RevokeButton, SettingsForm } from "../_components/access-controls";
+import { GrantForm, GrantRow, PermissionSelect, SettingsForm } from "../_components/access-controls";
 
 export default async function GrcAccessPage() {
   await requireGrcCap("/grc/access", "access.manage");
@@ -15,7 +15,7 @@ export default async function GrcAccessPage() {
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">Access &amp; settings</h1>
         <p className="text-sm text-muted-foreground">
-          Only the people listed here can open MyGRC. Portal roles (system admin, Super Admin, HR…) give no access. MyGRC is not in the portal menu: open it at <strong>/grc</strong>. Anyone else gets “page not found”, and the attempt is recorded.
+          Only the people listed here can open MyGRC. Portal roles (system admin, Super Admin, HR…) give no access. People listed here see MyGRC in the side panel; anyone else gets “page not found”, and the attempt is recorded. Use <strong>Edit</strong> to change a person’s role, departments or end date.
         </p>
       </div>
 
@@ -34,14 +34,21 @@ export default async function GrcAccessPage() {
             </thead>
             <tbody className="divide-y">
               {active.map((g) => (
-                <tr key={g.id}>
-                  <td className="py-2 font-medium">{g.name}</td>
-                  <td className="py-2">{roleName.get(g.role_key) ?? g.role_key}</td>
-                  <td className="py-2">{g.departments?.join(", ") ?? "All"}</td>
-                  <td className="py-2">{g.valid_until ? fmtDate(g.valid_until) : "No end date"}</td>
-                  <td className="py-2 text-muted-foreground">{fmtDate(g.granted_at)}{g.granted_by_name ? ` by ${g.granted_by_name}` : ""}{g.note ? ` · ${g.note}` : ""}</td>
-                  <td className="py-2 text-right"><RevokeButton grantId={g.id} name={g.name} /></td>
-                </tr>
+                <GrantRow
+                  key={g.id}
+                  roles={roles.map((r) => ({ key: r.key, name: r.name }))}
+                  departments={settings.departments}
+                  g={{
+                    id: g.id,
+                    name: g.name,
+                    roleKey: g.role_key,
+                    roleName: roleName.get(g.role_key) ?? g.role_key,
+                    departments: g.departments,
+                    validUntil: g.valid_until,
+                    granted: `${fmtDate(g.granted_at)}${g.granted_by_name ? ` by ${g.granted_by_name}` : ""}`,
+                    note: g.note,
+                  }}
+                />
               ))}
             </tbody>
           </table>
@@ -56,7 +63,7 @@ export default async function GrcAccessPage() {
               {past.map((g) => (
                 <li key={g.id}>
                   {g.name} — {roleName.get(g.role_key) ?? g.role_key}
-                  {g.revoked_at ? `, removed ${fmtDate(g.revoked_at)}` : `, expired ${fmtDate(g.valid_until)}`}
+                  {g.revoked_at ? `, removed ${fmtDate(g.revoked_at)}` : `, expired ${fmtDate(g.valid_until?.slice(0, 10))}`}
                   {g.note ? ` (${g.note})` : ""}
                 </li>
               ))}
