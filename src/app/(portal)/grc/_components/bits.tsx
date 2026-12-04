@@ -50,7 +50,7 @@ const CELL: Record<string, string> = {
 };
 
 /** 5 × 5 residual heatmap; each non-empty cell links to the matching risks. */
-export function Heatmap({ points }: { points: { likelihood: number; impact: number }[] }) {
+export function Heatmap({ points, query }: { points: { likelihood: number; impact: number }[]; /** Extra register filters for the drill-down links. */ query?: string }) {
   const cells = heatmap(points);
   return (
     <div className="flex gap-2">
@@ -61,7 +61,7 @@ export function Heatmap({ points }: { points: { likelihood: number; impact: numb
             c.count > 0 ? (
               <Link
                 key={`${c.likelihood}-${c.impact}`}
-                href={`/grc/risks?l=${c.likelihood}&i=${c.impact}`}
+                href={`/grc/risks?l=${c.likelihood}&i=${c.impact}${query ? `&${query}` : ""}`}
                 className={cn("flex h-12 flex-col items-center justify-center rounded-md text-sm font-semibold hover:ring-2 hover:ring-ring", CELL[rating(c.score)])}
                 aria-label={`Likelihood ${c.likelihood}, impact ${c.impact}: ${c.count} risk${c.count === 1 ? "" : "s"}`}
               >

@@ -1,13 +1,15 @@
 import Link from "next/link";
 import { can, level, requireGrc } from "@/lib/grc/access";
 import { getSettings, listRisks } from "@/lib/grc/data";
+import { countOverdueActions } from "@/lib/grc/actions-data";
 import { aboveAppetite } from "@/lib/grc/scoring";
 import { Card, Heatmap } from "./_components/bits";
 
 export default async function GrcOverview() {
   const access = await requireGrc("/grc");
-  const [risks, settings] = await Promise.all([listRisks(), getSettings()]);
   const today = new Date().toISOString().slice(0, 10);
+  const seesActions = level(access, "actions.view") !== "none";
+  const [risks, settings, overdueActions] = await Promise.all([listRisks(), getSettings(), seesActions ? countOverdueActions(today) : Promise.resolve(0)]);
   const in30 = new Date(Date.now() + 30 * 864e5).toISOString().slice(0, 10);
 
   const active = risks.filter((r) => r.status === "active" && r.current);
@@ -48,11 +50,16 @@ export default async function GrcOverview() {
         <h1 className="text-2xl font-semibold tracking-tight">Overview</h1>
         <p className="text-sm text-muted-foreground">Active, approved risks you are allowed to see. Appetite: residual score {settings.appetite} or more.</p>
       </div>
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+      <div className={`grid grid-cols-2 gap-3 ${seesActions ? "lg:grid-cols-6" : "lg:grid-cols-5"}`}>
         {tile("Active risks", active.length, "approved and in force")}
         {tile("Critical (20–25)", critical, "residual score", critical ? "text-red-800" : "")}
         {tile("Above appetite", above.length, `${accepted} accepted with authority`, above.length ? "text-orange-800" : "")}
         {tile("Reviews due in 30 days", reviewsDue.length, `${overdueReviews} already overdue`, overdueReviews ? "text-orange-800" : "")}
+        {seesActions && (
+          <Link href="/grc/actions?view=overdue" className="rounded-lg hover:ring-2 hover:ring-ring">
+            {tile("Overdue actions", overdueActions, "past their approved due date", overdueActions ? "text-red-800" : "")}
+          </Link>
+        )}
         {tile("Waiting for you", toApprove.length + toReview.length, `${toApprove.length} to approve · ${toReview.length} to review`)}
       </div>
       <div className="grid gap-4 lg:grid-cols-2">

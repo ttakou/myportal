@@ -101,3 +101,10 @@ export async function getActionHistory(id: string): Promise<HistoryEntry[]> {
   const { data } = await supabase.rpc("grc_action_history", { p_action: id });
   return (data ?? []) as HistoryEntry[];
 }
+
+/** Open actions past their current approved due date that the user may see. */
+export async function countOverdueActions(today: string): Promise<number> {
+  const supabase = createClient();
+  const { count } = await supabase.from("grc_actions").select("id", { count: "exact", head: true }).neq("status", "closed").lt("current_due", today);
+  return count ?? 0;
+}
