@@ -7,9 +7,9 @@ export const metadata: Metadata = { title: "MyGRC", robots: { index: false, foll
 export const dynamic = "force-dynamic";
 
 /**
- * MyGRC is not in the portal menu. Every page under /grc passes through this
- * gate: anyone without an active MyGRC grant gets "page not found" and the
- * attempt is recorded in the MyGRC audit trail.
+ * MyGRC appears in the portal menu only for people on its access list. Every
+ * page under /grc passes through this gate: anyone without an active MyGRC
+ * grant gets "page not found" and the attempt is recorded in the audit trail.
  */
 export default async function GrcLayout({ children }: { children: React.ReactNode }) {
   const access = await requireGrc("/grc");
