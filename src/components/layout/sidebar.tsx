@@ -229,6 +229,7 @@ export async function Sidebar({
         "log.view": legalLevel(legal, "log.view"),
         "finance.view": legalLevel(legal, "finance.view"),
         "counsel.manage": legalLevel(legal, "counsel.manage"),
+        "reports.view": legalLevel(legal, "reports.view"),
       }),
     });
   }

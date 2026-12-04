@@ -637,3 +637,11 @@ export async function financeMatters(): Promise<{ id: string; ref: string; title
   const { data } = await supabase.rpc("legal_finance_matters");
   return (data ?? []) as { id: string; ref: string; title: string; stage: Stage; risk_rating: Risk; category: string; officer: string }[];
 }
+
+/** Management indicators computed by the database after applying access (null when not allowed). */
+export async function getKpis(f: { from: string; to: string; category?: string; department?: string }): Promise<import("./reports").Kpis | null> {
+  const supabase = createClient();
+  const { data, error } = await supabase.rpc("legal_portfolio_kpis", { p_from: f.from, p_to: f.to, p_category: f.category ?? null, p_department: f.department ?? null });
+  if (error || !data) return null;
+  return data as import("./reports").Kpis;
+}

@@ -32,6 +32,7 @@ const ENTITIES: Record<string, string> = {
   legal_settlements: "Settlement",
   legal_obligations: "Obligation",
   finance: "Financial view",
+  reports: "Dashboard",
   legal_access: "Access grant",
   legal_roles: "Role",
   legal_settings: "Settings",
