@@ -1,0 +1,350 @@
+import "server-only";
+import { createClient } from "@/lib/supabase/server";
+import type { Confidentiality, Risk, Stage } from "./workflow";
+
+/**
+ * MyLegal loaders. Every read runs as the signed-in user, so the database
+ * decides what comes back: matters outside the user's role, assignment or
+ * confidentiality never load, nor do privileged notes they may not read.
+ */
+
+type Row = Record<string, any>;
+const one = (x: unknown) => (Array.isArray(x) ? x[0] : x) as Row | null;
+const personName = (p: unknown) => {
+  const r = one(p);
+  return r ? String(r.full_name || r.email || "—") : "—";
+};
+
+export interface LegalSettings {
+  categories: string[];
+  courts: string[];
+  departments: string[];
+  reviewMonths: number;
+}
+
+export async function getSettings(): Promise<LegalSettings> {
+  const supabase = createClient();
+  const { data } = await supabase.from("legal_settings").select("categories, courts, departments, review_months").maybeSingle();
+  return {
+    categories: (data?.categories as string[]) ?? [],
+    courts: (data?.courts as string[]) ?? [],
+    departments: (data?.departments as string[]) ?? [],
+    reviewMonths: (data?.review_months as number) ?? 3,
+  };
+}
+
+export interface Matter {
+  id: string;
+  ref: string;
+  title: string;
+  matter_type: string;
+  category: string;
+  position: string;
+  jurisdiction: string | null;
+  court: string | null;
+  external_ref: string | null;
+  intake_date: string;
+  department: string | null;
+  officer_id: string;
+  officer_name: string;
+  risk_rating: Risk;
+  confidentiality: Confidentiality;
+  stage: Stage;
+  summary: string | null;
+  last_reviewed: string | null;
+  closed_at: string | null;
+  updated_at: string;
+  parties: string[];
+}
+
+const MATTER_COLUMNS =
+  "id, ref, title, matter_type, category, position, jurisdiction, court, external_ref, intake_date, department, officer_id, risk_rating, confidentiality, stage, summary, last_reviewed, closed_at, updated_at, officer:profiles!legal_matters_officer_id_fkey(full_name, email), legal_matter_parties(party:legal_parties(name))";
+
+function toMatter(r: Row): Matter {
+  return {
+    ...(r as Matter),
+    officer_name: personName(r.officer),
+    parties: ((r.legal_matter_parties ?? []) as Row[]).map((p) => one(p.party)?.name as string).filter(Boolean),
+  };
+}
+
+export async function listMatters(): Promise<Matter[]> {
+  const supabase = createClient();
+  const { data } = await supabase.from("legal_matters").select(MATTER_COLUMNS).order("intake_date", { ascending: false }).order("ref", { ascending: false }).limit(5000);
+  return ((data ?? []) as Row[]).map(toMatter);
+}
+
+export interface Party {
+  id: string;
+  name: string;
+  kind: string;
+  reg_no: string | null;
+}
+
+export async function listParties(): Promise<Party[]> {
+  const supabase = createClient();
+  const { data } = await supabase.from("legal_parties").select("id, name, kind, reg_no").order("name").limit(5000);
+  return (data ?? []) as Party[];
+}
+
+export interface MatterParty {
+  id: string;
+  party_id: string;
+  name: string;
+  kind: string;
+  role: string;
+  note: string | null;
+}
+
+export interface Proceeding {
+  id: string;
+  parent_id: string | null;
+  kind: string;
+  court: string;
+  jurisdiction: string | null;
+  case_number: string | null;
+  filed_date: string | null;
+  our_role: string | null;
+  status: string;
+  notes: string | null;
+}
+
+export interface ChronoEntry {
+  id: string;
+  proceeding_id: string | null;
+  entry_date: string;
+  kind: string;
+  title: string;
+  body: string | null;
+  privileged: boolean;
+  created_by: string;
+  created_by_name: string;
+  created_at: string;
+}
+
+export interface Task {
+  id: string;
+  matter_id: string;
+  title: string;
+  detail: string | null;
+  assignee_id: string;
+  assignee_name: string;
+  due_date: string | null;
+  status: "open" | "done" | "cancelled";
+  completion_note: string | null;
+  completed_at: string | null;
+}
+
+export interface Member {
+  id: string;
+  profile_id: string;
+  name: string;
+  permission: "view" | "edit";
+  valid_until: string | null;
+  reason: string;
+  granted_at: string;
+}
+
+export interface Closure {
+  id: string;
+  kind: "close" | "reopen";
+  reason: string;
+  checklist: Record<string, unknown>;
+  exception: boolean;
+  actor_name: string;
+  at: string;
+}
+
+export interface MatterLink {
+  id: string;
+  related_id: string;
+  relation: string;
+  related_ref: string | null;
+  related_title: string | null;
+  /** The other side may be hidden from this user. */
+  visible: boolean;
+}
+
+export interface MatterDetail extends Matter {
+  partiesFull: MatterParty[];
+  proceedings: Proceeding[];
+  chronology: ChronoEntry[];
+  tasks: Task[];
+  members: Member[];
+  closures: Closure[];
+  links: MatterLink[];
+}
+
+export async function getMatter(id: string): Promise<MatterDetail | null> {
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
+  const supabase = createClient();
+  const { data } = await supabase.from("legal_matters").select(MATTER_COLUMNS).eq("id", id).maybeSingle();
+  if (!data) return null;
+  const [parties, proceedings, chronology, tasks, members, closures, links] = await Promise.all([
+    supabase.from("legal_matter_parties").select("id, party_id, role, note, party:legal_parties(name, kind)").eq("matter_id", id),
+    supabase.from("legal_proceedings").select("id, parent_id, kind, court, jurisdiction, case_number, filed_date, our_role, status, notes").eq("matter_id", id).order("filed_date", { ascending: true, nullsFirst: false }),
+    supabase
+      .from("legal_chronology")
+      .select("id, proceeding_id, entry_date, kind, title, body, privileged, created_by, created_at, author:profiles!legal_chronology_created_by_fkey(full_name, email)")
+      .eq("matter_id", id)
+      .order("entry_date", { ascending: false })
+      .order("created_at", { ascending: false }),
+    supabase
+      .from("legal_tasks")
+      .select("id, matter_id, title, detail, assignee_id, due_date, status, completion_note, completed_at, assignee:profiles!legal_tasks_assignee_id_fkey(full_name, email)")
+      .eq("matter_id", id)
+      .order("status")
+      .order("due_date", { ascending: true, nullsFirst: false }),
+    supabase
+      .from("legal_members")
+      .select("id, profile_id, permission, valid_until, reason, granted_at, person:profiles!legal_members_profile_id_fkey(full_name, email)")
+      .eq("matter_id", id)
+      .is("revoked_at", null),
+    supabase.from("legal_closures").select("id, kind, reason, checklist, exception, at, actor:profiles!legal_closures_actor_id_fkey(full_name, email)").eq("matter_id", id).order("at", { ascending: false }),
+    supabase.from("legal_matter_links").select("id, related_id, relation, related:legal_matters!legal_matter_links_related_id_fkey(ref, title)").eq("matter_id", id),
+  ]);
+  return {
+    ...toMatter(data as Row),
+    partiesFull: ((parties.data ?? []) as Row[]).map((p) => ({ ...(p as MatterParty), name: (one(p.party)?.name as string) ?? "—", kind: (one(p.party)?.kind as string) ?? "" })),
+    proceedings: (proceedings.data ?? []) as Proceeding[],
+    chronology: ((chronology.data ?? []) as Row[]).map((c) => ({ ...(c as ChronoEntry), created_by_name: personName(c.author) })),
+    tasks: ((tasks.data ?? []) as Row[]).map((t) => ({ ...(t as Task), assignee_name: personName(t.assignee) })),
+    members: ((members.data ?? []) as Row[]).map((m) => ({ ...(m as Member), name: personName(m.person) })),
+    closures: ((closures.data ?? []) as Row[]).map((c) => ({ ...(c as Closure), actor_name: personName(c.actor) })),
+    links: ((links.data ?? []) as Row[]).map((l) => {
+      const r = one(l.related);
+      return { id: l.id, related_id: l.related_id, relation: l.relation, related_ref: (r?.ref as string) ?? null, related_title: (r?.title as string) ?? null, visible: !!r };
+    }),
+  };
+}
+
+export interface HistoryEntry {
+  at: string;
+  actor: string;
+  event: string;
+  entity: string;
+  before: Row | null;
+  after: Row | null;
+  detail: string | null;
+}
+
+export async function getMatterHistory(id: string): Promise<HistoryEntry[]> {
+  const supabase = createClient();
+  const { data } = await supabase.rpc("legal_matter_history", { p_matter: id });
+  return (data ?? []) as HistoryEntry[];
+}
+
+/** Open tasks assigned to the signed-in user, on matters they may see. */
+export async function listMyTasks(userId: string): Promise<(Task & { matter_ref: string; matter_title: string })[]> {
+  const supabase = createClient();
+  const { data } = await supabase
+    .from("legal_tasks")
+    .select("id, matter_id, title, detail, assignee_id, due_date, status, completion_note, completed_at, matter:legal_matters(ref, title)")
+    .eq("assignee_id", userId)
+    .eq("status", "open")
+    .order("due_date", { ascending: true, nullsFirst: false });
+  return ((data ?? []) as Row[]).map((t) => ({ ...(t as Task), assignee_name: "", matter_ref: (one(t.matter)?.ref as string) ?? "", matter_title: (one(t.matter)?.title as string) ?? "" }));
+}
+
+export interface Person {
+  id: string;
+  name: string;
+  department: string | null;
+}
+
+export async function listPeople(): Promise<Person[]> {
+  const supabase = createClient();
+  const { data } = await supabase.from("profiles").select("id, full_name, email, department").eq("is_active", true).order("full_name").limit(5000);
+  return ((data ?? []) as Row[]).map((p) => ({ id: String(p.id), name: String(p.full_name || p.email || "—"), department: (p.department as string | null) ?? null }));
+}
+
+/** People on the MyLegal access list (active grants), for officer / task / team pickers. */
+export async function listLegalMembers(): Promise<{ id: string; name: string; roles: string[] }[]> {
+  const supabase = createClient();
+  const { data } = await supabase.rpc("legal_list_members");
+  return ((data ?? []) as Row[]).map((r) => ({ id: String(r.profile_id), name: String(r.name), roles: (r.roles as string[]) ?? [] }));
+}
+
+export interface LegalRole {
+  key: string;
+  name: string;
+  description: string | null;
+  permissions: Record<string, string>;
+  is_system: boolean;
+}
+
+export interface LegalGrantRow {
+  id: string;
+  profile_id: string;
+  name: string;
+  role_key: string;
+  valid_until: string | null;
+  note: string | null;
+  granted_by_name: string | null;
+  granted_at: string;
+  revoked_at: string | null;
+}
+
+export async function getAccessAdmin(): Promise<{ roles: LegalRole[]; grants: LegalGrantRow[] }> {
+  const supabase = createClient();
+  const [{ data: roles }, { data: grants }] = await Promise.all([
+    supabase.from("legal_roles").select("key, name, description, permissions, is_system").order("is_system", { ascending: false }).order("name"),
+    supabase
+      .from("legal_access")
+      .select("id, profile_id, role_key, valid_until, note, granted_at, revoked_at, person:profiles!legal_access_profile_id_fkey(full_name, email), granter:profiles!legal_access_granted_by_fkey(full_name, email)")
+      .order("revoked_at", { ascending: true, nullsFirst: true })
+      .order("granted_at", { ascending: false }),
+  ]);
+  return {
+    roles: (roles ?? []) as LegalRole[],
+    grants: ((grants ?? []) as Row[]).map((g) => ({
+      id: String(g.id),
+      profile_id: String(g.profile_id),
+      name: personName(g.person),
+      role_key: String(g.role_key),
+      valid_until: (g.valid_until as string | null) ?? null,
+      note: (g.note as string | null) ?? null,
+      granted_by_name: g.granter ? personName(g.granter) : null,
+      granted_at: String(g.granted_at),
+      revoked_at: (g.revoked_at as string | null) ?? null,
+    })),
+  };
+}
+
+export interface TrailEntry {
+  id: number;
+  at: string;
+  actor: string;
+  event: string;
+  entity: string;
+  entity_id: string | null;
+  ref: string | null;
+  before: Row | null;
+  after: Row | null;
+  detail: string | null;
+}
+
+export const TRAIL_PAGE = 100;
+
+/** The audit trail (owners only: the database returns nothing to anyone else). */
+export async function getTrail(f: { event?: string; entity?: string; q?: string; from?: string; to?: string; page?: number }): Promise<{ rows: TrailEntry[]; more: boolean }> {
+  const supabase = createClient();
+  const page = Math.max(0, f.page ?? 0);
+  let q = supabase
+    .from("legal_audit_events")
+    .select("id, at, actor_id, event, entity, entity_id, ref, before, after, detail")
+    .order("at", { ascending: false })
+    .order("id", { ascending: false })
+    .range(page * TRAIL_PAGE, page * TRAIL_PAGE + TRAIL_PAGE);
+  if (f.event) q = q.eq("event", f.event);
+  if (f.entity) q = q.eq("entity", f.entity);
+  if (f.from) q = q.gte("at", f.from);
+  if (f.to) q = q.lte("at", `${f.to}T23:59:59.999Z`);
+  if (f.q) q = q.or(`ref.ilike.%${f.q.replace(/[%,()]/g, "")}%,detail.ilike.%${f.q.replace(/[%,()]/g, "")}%`);
+  const { data } = await q;
+  const ids = [...new Set(((data ?? []) as Row[]).map((r) => r.actor_id).filter(Boolean) as string[])];
+  const { data: people } = ids.length ? await supabase.from("profiles").select("id, full_name, email").in("id", ids) : { data: [] as Row[] };
+  const nameOf = new Map(((people ?? []) as Row[]).map((p) => [String(p.id), String(p.full_name || p.email || "—")]));
+  const rows = ((data ?? []) as Row[]).map((r) => ({ ...(r as TrailEntry), actor: r.actor_id ? nameOf.get(String(r.actor_id)) ?? "Unknown user" : "System" }));
+  return { rows: rows.slice(0, TRAIL_PAGE), more: rows.length > TRAIL_PAGE };
+}

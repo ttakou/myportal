@@ -1,0 +1,26 @@
+// Sidebar submenu for MyLegal. Each item appears only when the user's MyLegal
+// grants open that page (the same checks each page makes).
+
+import type { LegalLevel } from "@/lib/legal/access";
+
+export interface LegalNavItem {
+  key: string;
+  label: string;
+  icon: string; // lucide-react name (PascalCase)
+  href: string;
+  section?: string;
+  matchPrefix?: boolean;
+}
+
+export type LegalMenuLevels = Record<"matters.edit" | "access.manage" | "log.view", LegalLevel>;
+
+export function legalSubmenu(l: LegalMenuLevels): LegalNavItem[] {
+  const items: LegalNavItem[] = [
+    { section: "Litigation", key: "overview", label: "Overview", icon: "LayoutDashboard", href: "/legal" },
+    { section: "Litigation", key: "matters", label: "Litigation register", icon: "Scale", href: "/legal/matters", matchPrefix: true },
+  ];
+  if (l["matters.edit"] !== "none") items.push({ section: "Litigation", key: "matter-new", label: "New matter", icon: "Plus", href: "/legal/matters/new" });
+  if (l["access.manage"] === "all") items.push({ section: "Administration", key: "access", label: "Access & settings", icon: "KeyRound", href: "/legal/access" });
+  if (l["log.view"] === "all") items.push({ section: "Administration", key: "trail", label: "Audit trail", icon: "History", href: "/legal/trail" });
+  return items;
+}

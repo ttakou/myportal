@@ -20,6 +20,8 @@ import { getMyPermissions } from "@/lib/permissions-server";
 import { hasPermission } from "@/lib/permissions";
 import { getGrcAccess, level as grcLevel, type GrcAccess } from "@/lib/grc/access";
 import { grcSubmenu, type GrcMenuLevels } from "@/app/(portal)/grc/_components/grc-views";
+import { getLegalAccess, level as legalLevel, type LegalAccess } from "@/lib/legal/access";
+import { legalSubmenu } from "@/app/(portal)/legal/_components/legal-views";
 import { NavLinks, type NavLink } from "./nav-links";
 
 /**
@@ -37,7 +39,7 @@ export async function Sidebar({
   brandName?: string;
   logoUrl?: string | null;
 }) {
-  const [services, access, isManager, isTrainingAdmin, perms, isSavingsApprover, myDriver, approvalAccess, shuttlesOn, grc] = await Promise.all([
+  const [services, access, isManager, isTrainingAdmin, perms, isSavingsApprover, myDriver, approvalAccess, shuttlesOn, grc, legal] = await Promise.all([
     getActiveServices(),
     getAccess(),
     hasDirectReports(),
@@ -49,6 +51,8 @@ export async function Sidebar({
     hasActiveShuttles(),
     // MyGRC membership comes only from its own access list, never a portal role.
     getGrcAccess().catch((): GrcAccess => ({ userId: "", member: false, roles: [], grants: [] })),
+    // Same for MyLegal: its own access list only.
+    getLegalAccess().catch((): LegalAccess => ({ userId: "", member: false, roles: [], grants: [] })),
   ]);
   // Full offshore managers drive the admin console's offshore section; the
   // Dispatcher additionally gets the (scoped) offshore submenu but not the
@@ -212,6 +216,19 @@ export async function Sidebar({
     const caps = ["risks.edit", "controls.view", "controls.edit", "audit.view", "audit.edit", "findings.view", "actions.view", "actions.edit", "reports.view", "access.manage", "log.view"] as const;
     const levels = Object.fromEntries(caps.map((c) => [c, grcLevel(grc, c)])) as GrcMenuLevels;
     links.push({ name: "MyGRC", href: "/grc", icon: "Scale", defaultSubKey: "mine", subItems: grcSubmenu(levels) });
+  }
+  // MyLegal: shown only to people on the MyLegal access list.
+  if (legal.member) {
+    links.push({
+      name: "MyLegal",
+      href: "/legal",
+      icon: "Gavel",
+      subItems: legalSubmenu({
+        "matters.edit": legalLevel(legal, "matters.edit"),
+        "access.manage": legalLevel(legal, "access.manage"),
+        "log.view": legalLevel(legal, "log.view"),
+      }),
+    });
   }
 
   // Reports hub: every user has at least the personal "My meals" report.
