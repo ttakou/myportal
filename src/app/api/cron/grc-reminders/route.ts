@@ -32,5 +32,8 @@ export async function GET(request: Request) {
   // MyLegal requests past their service target and powers of attorney nearing expiry.
   const { data: advice, error: adviceErr } = await admin.rpc("legal_send_advice_reminders", { p_today: today });
   if (adviceErr) return NextResponse.json({ ok: false, legal: legal ?? 0, error: adviceErr.message }, { status: 500 });
-  return NextResponse.json({ ok: true, sent: data ?? 0, reports: reports ?? 0, legal: legal ?? 0, advice: advice ?? 0 });
+  // MyLegal statutory corporate filings coming due or overdue.
+  const { data: corporate, error: corpErr } = await admin.rpc("legal_send_corporate_reminders", { p_today: today });
+  if (corpErr) return NextResponse.json({ ok: false, advice: advice ?? 0, error: corpErr.message }, { status: 500 });
+  return NextResponse.json({ ok: true, sent: data ?? 0, reports: reports ?? 0, legal: legal ?? 0, advice: advice ?? 0, corporate: corporate ?? 0 });
 }

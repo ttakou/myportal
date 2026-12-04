@@ -700,3 +700,44 @@ export async function listPowers(): Promise<PowerOfAttorney[]> {
   const { data } = await supabase.from("legal_powers").select("id, ref, holder_name, holder_id, grantor, scope, limits, issued_on, expires_on, status, revoked_on, revoke_reason, document_ref").order("status").order("expires_on", { ascending: true, nullsFirst: false });
   return (data ?? []) as PowerOfAttorney[];
 }
+
+// ---------------------------------------------------------------------------
+// Files outside matters, corporate secretariat, reference library
+// ---------------------------------------------------------------------------
+
+export interface LegalFile { id: string; container: string; container_id: string; original_filename: string; size_bytes: number; sha256: string; shared: boolean; note: string | null; uploaded_by_name: string; uploaded_at: string }
+
+export async function listFiles(container: "advice" | "corporate" | "library", ids?: string[]): Promise<LegalFile[]> {
+  const supabase = createClient();
+  let q = supabase
+    .from("legal_files")
+    .select("id, container, container_id, original_filename, size_bytes, sha256, shared, note, uploaded_at, u:profiles!legal_files_uploaded_by_fkey(full_name, email)")
+    .eq("container", container)
+    .order("uploaded_at", { ascending: false });
+  if (ids) q = ids.length ? q.in("container_id", ids) : q.eq("container_id", "00000000-0000-0000-0000-000000000000");
+  const { data } = await q;
+  return ((data ?? []) as Row[]).map((f) => ({ ...(f as LegalFile), uploaded_by_name: personName(f.u) }));
+}
+
+export interface LegalEntity { id: string; name: string; registration_no: string | null; jurisdiction: string | null; incorporated_on: string | null; registered_office: string | null; share_capital: string | null; notes: string | null; active: boolean }
+export interface CorporateRecord { id: string; ref: string; entity_id: string; kind: string; title: string; record_date: string | null; status: string; restricted: boolean; summary: string | null; filing_due: string | null; filed_on: string | null; filing_ref: string | null }
+
+export async function listEntities(): Promise<LegalEntity[]> {
+  const supabase = createClient();
+  const { data } = await supabase.from("legal_entities").select("*").order("name");
+  return (data ?? []) as LegalEntity[];
+}
+
+export async function listCorporate(): Promise<CorporateRecord[]> {
+  const supabase = createClient();
+  const { data } = await supabase.from("legal_corporate_records").select("id, ref, entity_id, kind, title, record_date, status, restricted, summary, filing_due, filed_on, filing_ref").order("record_date", { ascending: false, nullsFirst: true });
+  return (data ?? []) as CorporateRecord[];
+}
+
+export interface LibraryItem { id: string; ref: string; kind: string; title: string; jurisdiction: string | null; source_ref: string | null; version_label: string; effective_date: string | null; status: string; supersedes_id: string | null; summary: string | null; tags: string[]; created_at: string }
+
+export async function listLibrary(): Promise<LibraryItem[]> {
+  const supabase = createClient();
+  const { data } = await supabase.from("legal_library_items").select("id, ref, kind, title, jurisdiction, source_ref, version_label, effective_date, status, supersedes_id, summary, tags, created_at").order("title").order("created_at", { ascending: false });
+  return (data ?? []) as LibraryItem[];
+}

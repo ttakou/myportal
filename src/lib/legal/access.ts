@@ -27,6 +27,11 @@ export type LegalCap =
   | "advice.handle"
   | "advice.approve"
   | "poa.manage"
+  | "corporate.view"
+  | "corporate.restricted"
+  | "corporate.manage"
+  | "library.view"
+  | "library.manage"
   | "reports.view"
   | "reports.export"
   | "access.manage"
@@ -47,6 +52,11 @@ export const LEGAL_CAPS: { cap: LegalCap; label: string }[] = [
   { cap: "advice.handle", label: "Handle legal requests" },
   { cap: "advice.approve", label: "Approve & release opinions" },
   { cap: "poa.manage", label: "Manage powers of attorney" },
+  { cap: "corporate.view", label: "See corporate secretariat" },
+  { cap: "corporate.restricted", label: "See board-restricted records" },
+  { cap: "corporate.manage", label: "Manage corporate records" },
+  { cap: "library.view", label: "See reference library" },
+  { cap: "library.manage", label: "Manage reference library" },
   { cap: "reports.view", label: "Dashboards (All = organisation totals)" },
   { cap: "reports.export", label: "Export" },
   { cap: "access.manage", label: "Manage access list" },
