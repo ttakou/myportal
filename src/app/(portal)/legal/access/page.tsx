@@ -1,7 +1,7 @@
 import { LEGAL_CAPS, requireLegalCap, type LegalLevel } from "@/lib/legal/access";
 import { getAccessAdmin, getSettings, listPeople } from "@/lib/legal/data";
 import { Card, fmtDate } from "../_components/ui";
-import { GrantForm, GrantRow, PermissionSelect, SettingsForm } from "../_components/access-controls";
+import { GrantForm, GrantRow, MfaToggle, PermissionSelect, SettingsForm } from "../_components/access-controls";
 
 export default async function LegalAccessPage() {
   await requireLegalCap("/legal/access", "access.manage", "all");
@@ -80,6 +80,7 @@ export default async function LegalAccessPage() {
                   <th scope="row" className="py-2 pr-2 text-left font-medium">
                     {r.name}
                     {r.description && <span className="block text-xs font-normal text-muted-foreground">{r.description}</span>}
+                    <span className="mt-1 block"><MfaToggle roleKey={r.key} value={r.requires_mfa} locked={r.key === "external_counsel"} /></span>
                   </th>
                   {LEGAL_CAPS.map((c) => (
                     <td key={c.cap} className="px-1 py-2 text-center">
@@ -105,6 +106,7 @@ export default async function LegalAccessPage() {
           <li>The chronology and closure records cannot be edited or deleted.</li>
           <li>Every change, view, export, grant, removal and refused attempt goes to the audit trail, which nobody can edit or delete.</li>
           <li>MyLegal always keeps at least one owner without an end date.</li>
+          <li>A role marked MFA counts only once the person has signed in with their authenticator app; the database ignores it otherwise. External counsel always requires MFA, and their access to a matter must end within a year.</li>
         </ul>
       </Card>
     </div>

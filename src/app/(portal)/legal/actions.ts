@@ -606,3 +606,16 @@ export async function closeDeadline(id: string, matterId: string, outcome: "comp
   revalidatePath("/legal/calendar");
   return { ok: true };
 }
+
+/** Owners decide which roles require a second factor (MFA) before their access counts. */
+export async function setRoleMfa(roleKey: string, required: boolean): Promise<ActionResult> {
+  const a = await manager();
+  if (!a) return NOT_ALLOWED;
+  if (roleKey === "external_counsel" && !required) return { ok: false, error: "External counsel always requires MFA." };
+  const supabase = createClient();
+  const { data, error } = await supabase.from("legal_roles").update({ requires_mfa: !!required }).eq("key", clean(roleKey, 40)).select("key");
+  if (error || !data?.length) return { ok: false, error: "Could not change it." };
+  await legalLog("workflow", "legal_roles", null, roleKey, `MFA ${required ? "required" : "no longer required"} for role ${roleKey}`);
+  refresh();
+  return { ok: true };
+}

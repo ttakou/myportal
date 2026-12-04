@@ -1,6 +1,6 @@
 import "server-only";
 import { cache } from "react";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { getCachedUser } from "@/lib/auth";
 
@@ -71,6 +71,8 @@ export interface LegalGrant {
 export interface LegalAccess {
   userId: string;
   member: boolean;
+  /** On the list, but a role requires a second factor this session has not passed. */
+  mfaPending?: boolean;
   roles: string[];
   grants: LegalGrant[];
 }
@@ -82,8 +84,8 @@ export const getLegalAccess = cache(async (): Promise<LegalAccess> => {
   if (!user) return { userId: "", member: false, roles: [], grants: [] };
   const supabase = createClient();
   const { data } = await supabase.rpc("legal_my_access");
-  const d = (data ?? {}) as { member?: boolean; roles?: string[]; grants?: LegalGrant[] };
-  return { userId: user.id, member: !!d.member, roles: d.roles ?? [], grants: d.grants ?? [] };
+  const d = (data ?? {}) as { member?: boolean; mfa_pending?: boolean; roles?: string[]; grants?: LegalGrant[] };
+  return { userId: user.id, member: !!d.member, mfaPending: !!d.mfa_pending, roles: d.roles ?? [], grants: d.grants ?? [] };
 });
 
 /** Highest level held for a capability. */
@@ -103,6 +105,8 @@ export function level(a: LegalAccess, cap: LegalCap): LegalLevel {
  */
 export async function requireLegal(where: string): Promise<LegalAccess> {
   const a = await getLegalAccess();
+  // Roles that require MFA count only once this session has a second factor.
+  if (!a.member && a.mfaPending) redirect(`/account/mfa?next=${encodeURIComponent(where)}`);
   if (!a.member) {
     if (a.userId) {
       const supabase = createClient();
