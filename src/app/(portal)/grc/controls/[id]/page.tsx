@@ -148,7 +148,12 @@ export default async function ControlRecord({ params }: { params: Promise<{ id: 
                 {d.remediation && <p className="text-xs">Remediation: {d.remediation}</p>}
                 {d.closure_note && <p className="text-xs">Closed {fmtDate(d.closed_at)}: {d.closure_note}</p>}
               </div>
-              <DeficiencyActions controlId={c.id} id={d.id} status={d.status} canClose={mayCloseDeficiency(d.owner_id)} />
+              <span className="flex flex-wrap items-center gap-2">
+                {d.status !== "closed" && level(access, "actions.edit") !== "none" && (
+                  <Link href={`/grc/actions/new?deficiency=${d.id}`} className="text-xs font-medium underline">+ Action</Link>
+                )}
+                <DeficiencyActions controlId={c.id} id={d.id} status={d.status} canClose={mayCloseDeficiency(d.owner_id)} />
+              </span>
             </li>
           ))}
           {c.deficiencies.length === 0 && <li className="py-1.5 text-muted-foreground">None.</li>}

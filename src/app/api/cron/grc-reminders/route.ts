@@ -1,0 +1,25 @@
+import { NextResponse } from "next/server";
+import { createAdminClient } from "@/lib/supabase/admin";
+
+export const dynamic = "force-dynamic";
+export const maxDuration = 60;
+
+/**
+ * MyGRC daily reminders (Vercel Cron, see vercel.json): actions due in 7
+ * days, overdue actions escalated weekly to the owner, their line manager and
+ * the verifier, and risk reviews due. The rules live in the database function
+ * grc_send_reminders; each notice is sent once per item and interval and
+ * names references only. Guarded by CRON_SECRET like the other cron routes.
+ */
+export async function GET(request: Request) {
+  const secret = process.env.CRON_SECRET;
+  if (!secret) return NextResponse.json({ ok: false, error: "CRON_SECRET not set" }, { status: 503 });
+  if (request.headers.get("authorization") !== `Bearer ${secret}`) {
+    return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
+  }
+  const admin = createAdminClient();
+  if (!admin) return NextResponse.json({ ok: false, error: "Service-role key missing" }, { status: 503 });
+  const { data, error } = await admin.rpc("grc_send_reminders", { p_today: new Date().toISOString().slice(0, 10) });
+  if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 500 });
+  return NextResponse.json({ ok: true, sent: data ?? 0 });
+}
