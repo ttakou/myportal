@@ -7,7 +7,10 @@ import { editable, riskActions } from "@/lib/grc/workflow";
 import { RiskForm } from "../../_components/risk-form";
 import { AssessmentForm } from "../../_components/assessment-form";
 import { WorkflowPanel } from "../../_components/workflow-panel";
-import { Card, fmtDate, fmtDateTime, Lifecycle, RatingBadge } from "../../_components/bits";
+import { Card, fmtDate, fmtDateTime, Lifecycle, RatingBadge, ResultBadge } from "../../_components/bits";
+import { controlsOfRisk, listControls } from "@/lib/grc/controls-data";
+import { isFailed, overallResult } from "@/lib/grc/controls";
+import { LinkControlToRisk, UnlinkButton } from "../../_components/control-forms";
 
 const HIDDEN = new Set(["id", "tenant_id", "risk_id", "updated_at", "created_at", "inherent_score", "residual_score", "target_score"]);
 
@@ -29,7 +32,23 @@ export default async function RiskRecord({ params }: { params: Promise<{ id: str
   const risk = await getRisk(id);
   if (!risk) notFound();
   await grcLog("view", "grc_risks", risk.id, risk.ref, "Opened the risk record");
-  const [people, settings, history] = await Promise.all([listPeople(), getSettings(), getRiskHistory(risk.id)]);
+  const seeControls = level(access, "controls.view") !== "none";
+  const [people, settings, history, linkedControls, allControls] = await Promise.all([
+    listPeople(),
+    getSettings(),
+    getRiskHistory(risk.id),
+    seeControls ? controlsOfRisk(risk.id) : Promise.resolve([]),
+    seeControls && can(access, "risks.edit", risk.department, risk.owner_id) ? listControls() : Promise.resolve([]),
+  ]);
+  const lastResult = (c: (typeof linkedControls)[number]) => (c.latest.overall ? overallResult(c.latest.overall.design_result, c.latest.overall.operating_result) : null);
+  const failing = linkedControls.filter((c) => {
+    const r = lastResult(c);
+    return (r && isFailed(r)) || c.deficiencies.some((d) => d.status !== "closed");
+  });
+  // Linking a control is allowed whatever the risk's stage; it is recorded like every change.
+  const canLink = can(access, "risks.edit", risk.department, risk.owner_id);
+  const linkedIds = new Set(linkedControls.map((c) => c.id));
+  const linkable = allControls.filter((c) => c.status === "active" && !linkedIds.has(c.id)).map((c) => ({ id: c.id, label: `${c.ref} · ${c.title} (${c.department})` }));
 
   const canEdit = can(access, "risks.edit", risk.department, risk.owner_id) && editable(risk.status);
   const working = risk.draft ?? risk.current;
@@ -79,9 +98,37 @@ export default async function RiskRecord({ params }: { params: Promise<{ id: str
       <Lifecycle status={risk.status} />
       {risk.closure_reason && <p className="rounded-md bg-muted p-3 text-sm">Closed: {risk.closure_reason}</p>}
 
+      {failing.length > 0 && risk.status === "active" && (
+        <p role="status" className="rounded-md border border-orange-300 bg-orange-50 p-3 text-sm text-orange-950">
+          <strong>Reassessment recommended.</strong> {failing.map((c) => c.ref).join(", ")} failed testing or has an open deficiency. The approved score above is unchanged until the risk is reassessed.
+        </p>
+      )}
+
       <Card title="Next step">
         <WorkflowPanel riskId={risk.id} checks={checks} />
       </Card>
+
+      {seeControls && (
+        <Card title={`Controls · ${linkedControls.length}`}>
+          <ul className="mb-3 divide-y text-sm">
+            {linkedControls.map((c) => (
+              <li key={c.id} className="flex flex-wrap items-center justify-between gap-2 py-1.5">
+                <span>
+                  <Link href={`/grc/controls/${c.id}`} className="font-medium hover:underline">{c.ref} · {c.title}</Link>
+                  {c.is_key && <span className="ml-1.5 rounded border px-1 text-[10px] font-semibold">KEY</span>}
+                </span>
+                <span className="flex items-center gap-2 text-xs text-muted-foreground">
+                  <ResultBadge result={lastResult(c)} />
+                  {c.deficiencies.some((d) => d.status !== "closed") && <span className="font-semibold text-red-900">open deficiency</span>}
+                  {canLink && <UnlinkButton linkId={c.link_id} riskId={risk.id} controlId={c.id} />}
+                </span>
+              </li>
+            ))}
+            {linkedControls.length === 0 && <li className="py-1.5 text-muted-foreground">No control linked yet.</li>}
+          </ul>
+          {canLink && linkable.length > 0 && <LinkControlToRisk riskId={risk.id} controls={linkable} />}
+        </Card>
+      )}
 
       <Card title="Assessment">
         <AssessmentForm

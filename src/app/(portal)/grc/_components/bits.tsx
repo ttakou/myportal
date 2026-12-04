@@ -2,6 +2,7 @@ import Link from "next/link";
 import { cn } from "@/lib/utils";
 import { heatmap, rating, RATING_LABEL, RATING_TONE } from "@/lib/grc/scoring";
 import { LIFECYCLE, STATUS_LABEL, type RiskStatus } from "@/lib/grc/workflow";
+import { RESULT_LABEL, RESULT_TONE, type TestResult } from "@/lib/grc/controls";
 
 /** Score badge: colour plus the words, never colour alone. */
 export function RatingBadge({ score, className }: { score: number | null | undefined; className?: string }) {
@@ -93,3 +94,9 @@ export const fmtDate = (d: string | null | undefined) =>
   d ? new Date(d.length === 10 ? `${d}T00:00:00Z` : d).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "Africa/Douala" }) : "—";
 export const fmtDateTime = (d: string) =>
   new Date(d).toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "Africa/Douala" });
+
+/** Control test result badge: words plus colour. */
+export function ResultBadge({ result }: { result: TestResult | null | undefined }) {
+  const r = result ?? "not_tested";
+  return <span className={cn("inline-block rounded-full px-2 py-0.5 text-xs font-semibold", RESULT_TONE[r])}>{RESULT_LABEL[r]}</span>;
+}

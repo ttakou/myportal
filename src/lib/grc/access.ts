@@ -17,6 +17,10 @@ export type GrcCap =
   | "risks.approve"
   | "risks.review"
   | "risks.accept"
+  | "controls.view"
+  | "controls.edit"
+  | "controls.test"
+  | "controls.audit"
   | "reports.export"
   | "access.manage"
   | "log.view";
@@ -27,6 +31,10 @@ export const GRC_CAPS: { cap: GrcCap; label: string }[] = [
   { cap: "risks.approve", label: "Approve (department)" },
   { cap: "risks.review", label: "Review (risk coordinator)" },
   { cap: "risks.accept", label: "Accept above appetite" },
+  { cap: "controls.view", label: "See controls" },
+  { cap: "controls.edit", label: "Create / edit controls" },
+  { cap: "controls.test", label: "Self-assess controls" },
+  { cap: "controls.audit", label: "Audit-test controls" },
   { cap: "reports.export", label: "Export" },
   { cap: "access.manage", label: "Manage access" },
   { cap: "log.view", label: "Read audit trail" },
