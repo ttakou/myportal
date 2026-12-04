@@ -1,0 +1,179 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { can, grcLog, level, requireGrc } from "@/lib/grc/access";
+import { CATEGORIES, getRiskHistory, getRisk, getSettings, listPeople, type HistoryEntry } from "@/lib/grc/data";
+import { aboveAppetite } from "@/lib/grc/scoring";
+import { editable, riskActions } from "@/lib/grc/workflow";
+import { RiskForm } from "../../_components/risk-form";
+import { AssessmentForm } from "../../_components/assessment-form";
+import { WorkflowPanel } from "../../_components/workflow-panel";
+import { Card, fmtDate, fmtDateTime, Lifecycle, RatingBadge } from "../../_components/bits";
+
+const HIDDEN = new Set(["id", "tenant_id", "risk_id", "updated_at", "created_at", "inherent_score", "residual_score", "target_score"]);
+
+function describe(h: HistoryEntry): string {
+  if (h.event === "workflow" || h.event === "view" || h.event === "export") return h.detail ?? h.event;
+  const what = h.entity === "grc_risk_assessments" ? "assessment" : "risk";
+  if (h.event === "create") return `Created the ${what}`;
+  const keys = Object.keys(h.after ?? h.before ?? {}).filter((k) => !HIDDEN.has(k));
+  if (!keys.length) return `Updated the ${what}`;
+  return `${what === "assessment" ? "Assessment" : "Risk"}: ${keys
+    .slice(0, 6)
+    .map((k) => `${k.replace(/_/g, " ")} ${JSON.stringify(h.before?.[k] ?? null)} → ${JSON.stringify(h.after?.[k] ?? null)}`)
+    .join("; ")}${keys.length > 6 ? "; …" : ""}`;
+}
+
+export default async function RiskRecord({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  const access = await requireGrc(`/grc/risks/${id}`);
+  const risk = await getRisk(id);
+  if (!risk) notFound();
+  await grcLog("view", "grc_risks", risk.id, risk.ref, "Opened the risk record");
+  const [people, settings, history] = await Promise.all([listPeople(), getSettings(), getRiskHistory(risk.id)]);
+
+  const canEdit = can(access, "risks.edit", risk.department, risk.owner_id) && editable(risk.status);
+  const working = risk.draft ?? risk.current;
+  const checks = riskActions({
+    status: risk.status,
+    actorId: access.userId,
+    submittedBy: risk.submitted_by,
+    approvedBy: risk.approved_by,
+    draftAssessedBy: risk.draft?.assessed_by ?? null,
+    hasDraftAssessment: !!risk.draft,
+    treatment: risk.treatment,
+    treatmentDue: risk.treatment_due,
+    residualScore: working?.residual_score ?? null,
+    appetite: settings.appetite,
+    can: {
+      edit: can(access, "risks.edit", risk.department, risk.owner_id),
+      approve: can(access, "risks.approve", risk.department, risk.owner_id),
+      review: level(access, "risks.review") === "all",
+      accept: level(access, "risks.accept") !== "none",
+    },
+  });
+  const nameOf = new Map(people.map((p) => [p.id, p.name]));
+  const departments = [...new Set([...settings.departments, risk.department])];
+  const above = aboveAppetite(working?.residual_score, settings.appetite);
+
+  return (
+    <div className="space-y-4">
+      <Link href="/grc/risks" className="text-sm text-muted-foreground hover:underline">← Risk register</Link>
+      <header className="flex flex-wrap items-start justify-between gap-3 rounded-lg border bg-card p-4">
+        <div>
+          <p className="text-xs text-muted-foreground">{risk.ref} · {risk.department}</p>
+          <h1 className="mt-1 text-2xl font-semibold tracking-tight">{risk.title}</h1>
+          <p className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted-foreground">
+            <span>Owner: <strong className="text-foreground">{risk.owner_name}</strong></span>
+            <span>Last update: {fmtDateTime(risk.updated_at)}</span>
+            <span>Next review: {fmtDate(risk.next_review)}</span>
+            {risk.approved_by && <span>Approved by {nameOf.get(risk.approved_by) ?? "—"}</span>}
+            {risk.reviewed_by && <span>Reviewed by {nameOf.get(risk.reviewed_by) ?? "—"}</span>}
+          </p>
+        </div>
+        <div className="flex flex-col items-end gap-1 text-right text-sm">
+          <span className="text-xs text-muted-foreground">Residual{risk.current ? ` (v${risk.current.version} approved)` : " (draft)"}</span>
+          <RatingBadge score={working?.residual_score} className="text-sm" />
+          {above && <span className="text-xs font-medium text-orange-800">At or above appetite ({settings.appetite})</span>}
+        </div>
+      </header>
+      <Lifecycle status={risk.status} />
+      {risk.closure_reason && <p className="rounded-md bg-muted p-3 text-sm">Closed: {risk.closure_reason}</p>}
+
+      <Card title="Next step">
+        <WorkflowPanel riskId={risk.id} checks={checks} />
+      </Card>
+
+      <Card title="Assessment">
+        <AssessmentForm
+          riskId={risk.id}
+          disabled={!canEdit}
+          version={
+            risk.draft
+              ? `Draft v${risk.draft.version} by ${nameOf.get(risk.draft.assessed_by) ?? "—"} — becomes official when approved by someone else.`
+              : risk.current
+                ? `Approved v${risk.current.version}${canEdit ? " — saving starts a new draft version; the approved one is kept." : " — locked. Start a reassessment to change it."}`
+                : "No assessment yet."
+          }
+          initial={{
+            inherent: working ? [working.inherent_l, working.inherent_i] : [3, 3],
+            residual: working ? [working.residual_l, working.residual_i] : [2, 3],
+            target: working?.target_l && working.target_i ? [working.target_l, working.target_i] : null,
+            impacts: (working?.impacts ?? {}) as Record<string, number | null>,
+            rationale: risk.draft?.rationale ?? "",
+          }}
+        />
+        {risk.assessments.length > 0 && (
+          <div className="mt-4 overflow-x-auto">
+            <p className="mb-1 text-xs font-semibold text-muted-foreground">Versions (approved ones are locked)</p>
+            <table className="w-full text-sm">
+              <thead className="text-left text-xs text-muted-foreground">
+                <tr>
+                  <th scope="col" className="py-1 font-medium">Version</th>
+                  <th scope="col" className="py-1 font-medium">Status</th>
+                  <th scope="col" className="py-1 font-medium">Inherent</th>
+                  <th scope="col" className="py-1 font-medium">Residual</th>
+                  <th scope="col" className="py-1 font-medium">Target</th>
+                  <th scope="col" className="py-1 font-medium">Assessed by</th>
+                  <th scope="col" className="py-1 font-medium">Approved by</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y">
+                {risk.assessments.map((a) => (
+                  <tr key={a.id}>
+                    <td className="py-1.5">v{a.version} · matrix {a.matrix_version}</td>
+                    <td className="py-1.5 capitalize">{a.status}</td>
+                    <td className="py-1.5"><RatingBadge score={a.inherent_score} /></td>
+                    <td className="py-1.5"><RatingBadge score={a.residual_score} /></td>
+                    <td className="py-1.5"><RatingBadge score={a.target_score} /></td>
+                    <td className="py-1.5">{nameOf.get(a.assessed_by) ?? "—"}, {fmtDate(a.assessed_at)}</td>
+                    <td className="py-1.5">{a.approved_by ? `${nameOf.get(a.approved_by) ?? "—"}, ${fmtDate(a.approved_at)}` : "—"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Card>
+
+      <Card title="Details">
+        {!canEdit && <p className="mb-3 text-xs text-muted-foreground">Details can change only while drafting or reassessing, by someone allowed to edit this risk.</p>}
+        <RiskForm
+          riskId={risk.id}
+          disabled={!canEdit}
+          people={people}
+          departments={departments}
+          categories={CATEGORIES}
+          initial={{
+            title: risk.title,
+            department: risk.department,
+            category: risk.category,
+            objective: risk.objective ?? "",
+            cause: risk.cause,
+            event: risk.event,
+            consequence: risk.consequence,
+            ownerId: risk.owner_id,
+            treatment: risk.treatment ?? "",
+            treatmentPlan: risk.treatment_plan ?? "",
+            treatmentDue: risk.treatment_due ?? "",
+          }}
+        />
+      </Card>
+
+      <Card title="History">
+        {history.length ? (
+          <ol className="space-y-2 text-sm">
+            {history.map((h, i) => (
+              <li key={i} className="flex flex-wrap gap-x-3 border-b pb-2 last:border-0">
+                <span className="w-40 shrink-0 text-xs text-muted-foreground">{fmtDateTime(h.at)}</span>
+                <span className="w-40 shrink-0 font-medium">{h.actor}</span>
+                <span className="min-w-0 flex-1 break-words text-muted-foreground">{describe(h)}</span>
+              </li>
+            ))}
+          </ol>
+        ) : (
+          <p className="text-sm text-muted-foreground">No history yet.</p>
+        )}
+      </Card>
+    </div>
+  );
+}
