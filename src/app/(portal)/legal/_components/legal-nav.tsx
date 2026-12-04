@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
 
-export function LegalNav({ manage, trail, finance, counsel }: { manage: boolean; trail: boolean; finance: boolean; counsel: boolean }) {
+export function LegalNav({ manage, trail, finance, counsel, reports }: { manage: boolean; trail: boolean; finance: boolean; counsel: boolean; reports: boolean }) {
   const path = usePathname();
   const links = [
     { href: "/legal", label: "Overview", exact: true },
@@ -13,6 +13,7 @@ export function LegalNav({ manage, trail, finance, counsel }: { manage: boolean;
     { href: "/legal/holds", label: "Legal holds" },
     ...(counsel ? [{ href: "/legal/counsel", label: "External counsel" }] : []),
     ...(finance ? [{ href: "/legal/finance", label: "Financial view" }] : []),
+    ...(reports ? [{ href: "/legal/reports", label: "Dashboard & reports" }] : []),
     ...(manage ? [{ href: "/legal/access", label: "Access & settings" }] : []),
     ...(trail ? [{ href: "/legal/trail", label: "Audit trail" }] : []),
   ];
@@ -34,7 +35,6 @@ export function LegalNav({ manage, trail, finance, counsel }: { manage: boolean;
           </Link>
         );
       })}
-      <span className="ml-auto hidden text-xs text-muted-foreground md:inline">Coming next: Dashboards & reports</span>
     </nav>
   );
 }

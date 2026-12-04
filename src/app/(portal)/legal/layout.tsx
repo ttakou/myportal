@@ -29,6 +29,7 @@ export default async function LegalLayout({ children }: { children: React.ReactN
         trail={level(access, "log.view") === "all"}
         finance={level(access, "finance.view") !== "none"}
         counsel={level(access, "matters.edit") !== "none" || level(access, "finance.view") !== "none" || level(access, "counsel.manage") !== "none"}
+        reports={level(access, "reports.view") !== "none"}
       />
       {children}
     </div>
