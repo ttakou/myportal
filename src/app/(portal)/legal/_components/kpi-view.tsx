@@ -1,17 +1,10 @@
 import { pctOf, round2, type Kpis } from "@/lib/legal/reports";
 import { money } from "@/lib/legal/finance";
-import { MATTER_TYPE_LABEL, RISK_LABEL, STAGE_LABEL, STAGES, type Risk, type Stage } from "@/lib/legal/workflow";
+import { MATTER_TYPE_LABEL, RISK_LABEL, RISK_TONE, STAGE_LABEL, STAGES, type Risk, type Stage } from "@/lib/legal/workflow";
 import { Card, fmtDateTime } from "./ui";
+import { alertTone, STAGE_BAR, StatTile, type TileTone } from "@/components/ui/stat-tile";
 
-function Tile({ label, value, note, tone = "" }: { label: string; value: string | number; note: string; tone?: string }) {
-  return (
-    <div className="rounded-lg border bg-card p-4 print:break-inside-avoid">
-      <p className="text-xs text-muted-foreground">{label}</p>
-      <p className={`mt-1 text-2xl font-semibold tabular-nums ${tone}`}>{value}</p>
-      <p className="mt-1 text-xs text-muted-foreground">{note}</p>
-    </div>
-  );
-}
+const Tile = (p: { label: string; value: string | number; note: string; tone?: TileTone }) => <StatTile {...p} size="md" />;
 
 /** The §11 indicators. Figures only — no case name, party or strategy. */
 export function KpiView({ k }: { k: Kpis }) {
@@ -24,14 +17,14 @@ export function KpiView({ k }: { k: Kpis }) {
         {k.scope === "all" ? "Whole organisation (totals only)." : "Matters assigned to you or shared with you."} As of {fmtDateTime(k.as_of)} · currency basis {c} (other currencies converted at their recorded rate; amounts without a rate are left out and counted) · data last changed {k.data_freshness ? fmtDateTime(k.data_freshness) : "—"}.
       </p>
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Tile label="Active matters" value={k.active_matters} note={`${k.opened_in_period} opened · ${k.closed_in_period} closed in the period`} />
-        <Tile label="High-risk cases" value={k.high_risk} note="rated high or critical" tone={k.high_risk ? "text-orange-800" : ""} />
-        <Tile label="Upcoming deadlines" value={k.upcoming_deadlines} note={`verified, in the period · ${k.upcoming_unverified} not yet verified`} tone={k.upcoming_unverified ? "text-amber-800" : ""} />
-        <Tile label="Overdue deadlines" value={k.overdue_deadlines} note="required, past due, still open" tone={k.overdue_deadlines ? "text-red-800" : ""} />
-        <Tile label="Exposure (approved, base case)" value={money(round2(k.exposure.base_total), c)} note={`high case ${money(round2(k.exposure.high_total), c)} · ${k.exposure.matters} matter(s)${k.exposure.unconverted ? ` · ${k.exposure.unconverted} not converted` : ""}`} />
-        <Tile label="Provisions (Finance-approved)" value={money(round2(k.provision.total), c)} note={`${k.provision.matters} matter(s) · ${k.provision.disclosed} disclosed as contingent${k.provision.unconverted ? ` · ${k.provision.unconverted} not converted` : ""}`} />
-        <Tile label="Fee variance" value={k.fees.engagements ? money(variance, c) : "N/A"} note={`actual + committed ${money(round2(k.fees.actual + k.fees.committed), c)} vs budget ${money(round2(k.fees.budget), c)} · ${k.fees.over_budget} over budget`} tone={variance > 0 ? "text-red-800" : ""} />
-        <Tile label="Timely reviews" value={pctOf(k.timely_reviews.num, k.timely_reviews.den)} note={`${k.timely_reviews.num} of ${k.timely_reviews.den} reviewed within ${k.review_months} months`} />
+        <Tile label="Active matters" value={k.active_matters} note={`${k.opened_in_period} opened · ${k.closed_in_period} closed in the period`} tone="info" />
+        <Tile label="High-risk cases" value={k.high_risk} note="rated high or critical" tone={alertTone(k.high_risk, "warn")} />
+        <Tile label="Upcoming deadlines" value={k.upcoming_deadlines} note={`verified, in the period · ${k.upcoming_unverified} not yet verified`} tone={k.upcoming_unverified ? "watch" : "time"} />
+        <Tile label="Overdue deadlines" value={k.overdue_deadlines} note="required, past due, still open" tone={alertTone(k.overdue_deadlines, "bad")} />
+        <Tile label="Exposure (approved, base case)" value={money(round2(k.exposure.base_total), c)} note={`high case ${money(round2(k.exposure.high_total), c)} · ${k.exposure.matters} matter(s)${k.exposure.unconverted ? ` · ${k.exposure.unconverted} not converted` : ""}`} tone="money" />
+        <Tile label="Provisions (Finance-approved)" value={money(round2(k.provision.total), c)} note={`${k.provision.matters} matter(s) · ${k.provision.disclosed} disclosed as contingent${k.provision.unconverted ? ` · ${k.provision.unconverted} not converted` : ""}`} tone="money" />
+        <Tile label="Fee variance" value={k.fees.engagements ? money(variance, c) : "N/A"} note={`actual + committed ${money(round2(k.fees.actual + k.fees.committed), c)} vs budget ${money(round2(k.fees.budget), c)} · ${k.fees.over_budget} over budget`} tone={!k.fees.engagements ? "money" : variance > 0 ? "bad" : "good"} />
+        <Tile label="Timely reviews" value={pctOf(k.timely_reviews.num, k.timely_reviews.den)} note={`${k.timely_reviews.num} of ${k.timely_reviews.den} reviewed within ${k.review_months} months`} tone={!k.timely_reviews.den ? "info" : k.timely_reviews.num / k.timely_reviews.den >= 0.9 ? "good" : k.timely_reviews.num / k.timely_reviews.den >= 0.7 ? "watch" : "bad"} />
       </div>
       <div className="grid gap-4 lg:grid-cols-2">
         <Card title="Matters by stage" className="print:break-inside-avoid">
@@ -39,7 +32,7 @@ export function KpiView({ k }: { k: Kpis }) {
             {STAGES.map((s) => (
               <li key={s} className="flex items-center gap-3">
                 <span className="w-28 shrink-0">{STAGE_LABEL[s as Stage]}</span>
-                <span className="h-2 rounded bg-primary/70" style={{ width: `${((k.by_stage[s] ?? 0) / maxStage) * 70}%` }} aria-hidden="true" />
+                <span className={`h-2 rounded ${STAGE_BAR[s]}`} style={{ width: `${((k.by_stage[s] ?? 0) / maxStage) * 70}%` }} aria-hidden="true" />
                 <span className="tabular-nums text-muted-foreground">{k.by_stage[s] ?? 0}</span>
               </li>
             ))}
@@ -47,7 +40,7 @@ export function KpiView({ k }: { k: Kpis }) {
         </Card>
         <Card title="Active matters by risk and type" className="print:break-inside-avoid">
           <ul className="grid grid-cols-2 gap-2 text-sm">
-            {(Object.keys(RISK_LABEL) as Risk[]).map((r) => <li key={r} className="flex justify-between rounded border px-2 py-1"><span>{RISK_LABEL[r]}</span><span className="tabular-nums">{k.by_risk[r] ?? 0}</span></li>)}
+            {(Object.keys(RISK_LABEL) as Risk[]).map((r) => <li key={r} className={`flex justify-between rounded px-2 py-1 font-medium ${RISK_TONE[r]}`}><span>{RISK_LABEL[r]}</span><span className="tabular-nums">{k.by_risk[r] ?? 0}</span></li>)}
             {Object.entries(k.by_type).map(([t, n]) => <li key={t} className="flex justify-between rounded border px-2 py-1"><span>{MATTER_TYPE_LABEL[t] ?? t}</span><span className="tabular-nums">{n}</span></li>)}
           </ul>
         </Card>
