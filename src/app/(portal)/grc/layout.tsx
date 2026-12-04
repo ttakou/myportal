@@ -26,7 +26,7 @@ export default async function GrcLayout({ children }: { children: React.ReactNod
           <p className="text-xs text-muted-foreground">Enterprise risk &amp; audit · restricted · every action is recorded</p>
         </div>
       </div>
-      <GrcNav manage={manage} trail={trail} />
+      <GrcNav manage={manage} trail={trail} controls={level(access, "controls.view") !== "none"} />
       {children}
     </div>
   );

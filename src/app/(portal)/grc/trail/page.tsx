@@ -11,6 +11,10 @@ const EVENTS = ["create", "update", "delete", "workflow", "view", "export", "acc
 const ENTITIES: Record<string, string> = {
   grc_risks: "Risk",
   grc_risk_assessments: "Assessment",
+  grc_controls: "Control",
+  grc_risk_controls: "Risk–control link",
+  grc_control_tests: "Control test",
+  grc_deficiencies: "Deficiency",
   grc_access: "Access grant",
   grc_roles: "Role",
   grc_settings: "Settings",
