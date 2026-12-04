@@ -11,6 +11,8 @@ import { Card, fmtDate, fmtDateTime, Lifecycle, RatingBadge, ResultBadge } from 
 import { controlsOfRisk, listControls } from "@/lib/grc/controls-data";
 import { isFailed, overallResult } from "@/lib/grc/controls";
 import { LinkControlToRisk, UnlinkButton } from "../../_components/control-forms";
+import { listActions } from "@/lib/grc/actions-data";
+import { ACTION_STATUS_LABEL, isOverdue } from "@/lib/grc/actions";
 
 const HIDDEN = new Set(["id", "tenant_id", "risk_id", "updated_at", "created_at", "inherent_score", "residual_score", "target_score"]);
 
@@ -33,6 +35,9 @@ export default async function RiskRecord({ params }: { params: Promise<{ id: str
   if (!risk) notFound();
   await grcLog("view", "grc_risks", risk.id, risk.ref, "Opened the risk record");
   const seeControls = level(access, "controls.view") !== "none";
+  const seeActions = level(access, "actions.view") !== "none";
+  const actionsForRisk = seeActions ? await listActions({ riskId: risk.id }) : [];
+  const todayIso = new Date().toISOString().slice(0, 10);
   const [people, settings, history, linkedControls, allControls] = await Promise.all([
     listPeople(),
     getSettings(),
@@ -127,6 +132,26 @@ export default async function RiskRecord({ params }: { params: Promise<{ id: str
             {linkedControls.length === 0 && <li className="py-1.5 text-muted-foreground">No control linked yet.</li>}
           </ul>
           {canLink && linkable.length > 0 && <LinkControlToRisk riskId={risk.id} controls={linkable} />}
+        </Card>
+      )}
+
+      {seeActions && (
+        <Card title={`Actions · ${actionsForRisk.filter((x) => x.status !== "closed").length} open`}>
+          <ul className="mb-2 divide-y text-sm">
+            {actionsForRisk.map((x) => (
+              <li key={x.id} className="flex flex-wrap justify-between gap-2 py-1.5">
+                <Link href={`/grc/actions/${x.id}`} className="hover:underline">{x.ref} · {x.title}</Link>
+                <span className="text-xs text-muted-foreground">
+                  {ACTION_STATUS_LABEL[x.status]} · due {fmtDate(x.current_due)}
+                  {isOverdue(x, todayIso) && <strong className="ml-1 text-red-900">overdue</strong>}
+                </span>
+              </li>
+            ))}
+            {actionsForRisk.length === 0 && <li className="py-1.5 text-muted-foreground">No action yet.</li>}
+          </ul>
+          {level(access, "actions.edit") !== "none" && (
+            <Link href={`/grc/actions/new?risk=${risk.id}`} className="text-sm font-medium underline">+ New action for this risk</Link>
+          )}
         </Card>
       )}
 

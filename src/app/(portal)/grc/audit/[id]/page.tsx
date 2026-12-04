@@ -232,6 +232,9 @@ export default async function EngagementWorkspace({ params }: { params: Promise<
                       <div className="contents"><dt className="text-muted-foreground">Management</dt><dd><strong>{AGREEMENT_LABEL[f.response_agreement]}</strong> — {f.response} <span className="text-xs text-muted-foreground">({nameOf.get(f.response_by ?? "") ?? "—"}, {fmtDate(f.response_at)})</span></dd></div>
                     )}
                     {f.closure_note && <div className="contents"><dt className="text-muted-foreground">Closed</dt><dd>{f.closure_note} ({fmtDate(f.closed_at)})</dd></div>}
+                    {f.status !== "draft" && f.status !== "closed" && level(access, "actions.edit") !== "none" && (
+                      <div className="contents"><dt /><dd><Link href={`/grc/actions/new?finding=${f.id}`} className="text-sm font-medium underline">+ Action for this finding</Link></dd></div>
+                    )}
                   </dl>
                 )}
               </li>

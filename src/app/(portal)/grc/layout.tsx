@@ -32,6 +32,7 @@ export default async function GrcLayout({ children }: { children: React.ReactNod
         controls={level(access, "controls.view") !== "none"}
         audit={level(access, "audit.view") !== "none"}
         findings={level(access, "findings.view") !== "none"}
+        actions={level(access, "actions.view") !== "none"}
       />
       {children}
     </div>

@@ -8,15 +8,16 @@ const LIVE = [
   { href: "/grc", label: "Overview", exact: true },
   { href: "/grc/risks", label: "Risk register" },
 ];
-const NEXT = ["Actions", "Reports"];
+const NEXT = ["Reports"];
 
-export function GrcNav({ manage, trail, controls, audit, findings }: { manage: boolean; trail: boolean; controls: boolean; audit: boolean; findings: boolean }) {
+export function GrcNav({ manage, trail, controls, audit, findings, actions }: { manage: boolean; trail: boolean; controls: boolean; audit: boolean; findings: boolean; actions: boolean }) {
   const path = usePathname();
   const links = [
     ...LIVE,
     ...(controls ? [{ href: "/grc/controls", label: "Controls" }] : []),
     ...(audit ? [{ href: "/grc/audit", label: "Audit workspace" }] : []),
     ...(findings ? [{ href: "/grc/findings", label: "Findings" }] : []),
+    ...(actions ? [{ href: "/grc/actions", label: "Actions" }] : []),
     ...(manage ? [{ href: "/grc/access", label: "Access & settings" }] : []),
     ...(trail ? [{ href: "/grc/trail", label: "Audit trail" }] : []),
   ];

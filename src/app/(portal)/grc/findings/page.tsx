@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { can, requireGrcCap } from "@/lib/grc/access";
+import { can, level, requireGrcCap } from "@/lib/grc/access";
 import { listFinalReports, listReleasedFindings } from "@/lib/grc/audit-data";
 import { listPeople } from "@/lib/grc/data";
 import { AGREEMENT_LABEL, FINDING_RATING_LABEL, FINDING_STATUS_LABEL } from "@/lib/grc/audit";
@@ -31,6 +31,9 @@ export default async function ManagementFindings() {
         )}
       </dl>
       {f.status === "released" && can(access, "findings.respond", f.department, null) && <RespondForm findingId={f.id} />}
+      {f.status === "responded" && level(access, "actions.edit") !== "none" && (
+        <Link href={`/grc/actions/new?finding=${f.id}`} className="mt-2 inline-block text-sm font-medium underline">+ Action to address this finding</Link>
+      )}
     </li>
   );
   return (
