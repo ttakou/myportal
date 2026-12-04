@@ -4,13 +4,15 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
 
-export function LegalNav({ manage, trail }: { manage: boolean; trail: boolean }) {
+export function LegalNav({ manage, trail, finance, counsel }: { manage: boolean; trail: boolean; finance: boolean; counsel: boolean }) {
   const path = usePathname();
   const links = [
     { href: "/legal", label: "Overview", exact: true },
     { href: "/legal/matters", label: "Litigation register" },
     { href: "/legal/calendar", label: "Court calendar" },
     { href: "/legal/holds", label: "Legal holds" },
+    ...(counsel ? [{ href: "/legal/counsel", label: "External counsel" }] : []),
+    ...(finance ? [{ href: "/legal/finance", label: "Financial view" }] : []),
     ...(manage ? [{ href: "/legal/access", label: "Access & settings" }] : []),
     ...(trail ? [{ href: "/legal/trail", label: "Audit trail" }] : []),
   ];
@@ -32,7 +34,7 @@ export function LegalNav({ manage, trail }: { manage: boolean; trail: boolean })
           </Link>
         );
       })}
-      <span className="ml-auto hidden text-xs text-muted-foreground md:inline">Coming next: Exposure & counsel · Settlements · Reports</span>
+      <span className="ml-auto hidden text-xs text-muted-foreground md:inline">Coming next: Dashboards & reports</span>
     </nav>
   );
 }

@@ -21,17 +21,19 @@ export interface LegalSettings {
   departments: string[];
   reviewMonths: number;
   reminderDays: number[];
+  baseCurrency: string;
 }
 
 export async function getSettings(): Promise<LegalSettings> {
   const supabase = createClient();
-  const { data } = await supabase.from("legal_settings").select("categories, courts, departments, review_months, reminder_days").maybeSingle();
+  const { data } = await supabase.from("legal_settings").select("categories, courts, departments, review_months, reminder_days, base_currency").maybeSingle();
   return {
     categories: (data?.categories as string[]) ?? [],
     courts: (data?.courts as string[]) ?? [],
     departments: (data?.departments as string[]) ?? [],
     reviewMonths: (data?.review_months as number) ?? 3,
     reminderDays: (data?.reminder_days as number[]) ?? [30, 15, 7, 3, 1],
+    baseCurrency: (data?.base_currency as string) ?? "XAF",
   };
 }
 
@@ -109,6 +111,8 @@ export interface Proceeding {
   our_role: string | null;
   status: string;
   notes: string | null;
+  tribunal: string | null;
+  seat: string | null;
 }
 
 export interface ChronoEntry {
@@ -253,7 +257,7 @@ export async function getMatter(id: string): Promise<MatterDetail | null> {
   if (!data) return null;
   const [parties, proceedings, chronology, tasks, members, closures, links] = await Promise.all([
     supabase.from("legal_matter_parties").select("id, party_id, role, note, party:legal_parties(name, kind)").eq("matter_id", id),
-    supabase.from("legal_proceedings").select("id, parent_id, kind, court, jurisdiction, case_number, filed_date, our_role, status, notes").eq("matter_id", id).order("filed_date", { ascending: true, nullsFirst: false }),
+    supabase.from("legal_proceedings").select("id, parent_id, kind, court, jurisdiction, case_number, filed_date, our_role, status, notes, tribunal, seat").eq("matter_id", id).order("filed_date", { ascending: true, nullsFirst: false }),
     supabase
       .from("legal_chronology")
       .select("id, proceeding_id, entry_date, kind, title, body, privileged, created_by, created_at, author:profiles!legal_chronology_created_by_fkey(full_name, email)")
@@ -538,4 +542,98 @@ export async function listDocuments(matterId: string): Promise<LegalDocument[]> 
       .sort((a, b) => b.at.localeCompare(a.at)),
     held: active.some((h) => !h.document_ids || h.document_ids.includes(String(d.id))),
   }));
+}
+
+// ---------------------------------------------------------------------------
+// Money, counsel, decisions, settlements (stage 4)
+// ---------------------------------------------------------------------------
+
+const num = (v: unknown) => (v == null ? null : Number(v));
+
+export interface Exposure {
+  id: string; matter_id: string; assessed_on: string; currency: string;
+  claim_amount: number; counterclaim_amount: number; low_amount: number; base_amount: number; high_amount: number;
+  probability_pct: number | null; rationale: string; fx_rate: number | null; fx_date: string | null; fx_source: string | null;
+  status: "draft" | "approved"; assessed_by: string; assessed_by_name: string; approved_by_name: string | null; approved_at: string | null;
+}
+export interface Provision {
+  id: string; matter_id: string; review_date: string; currency: string; provision_amount: number; contingent: string;
+  accounting_ref: string | null; rationale: string; fx_rate: number | null; fx_date: string | null; fx_source: string | null;
+  status: "draft" | "approved"; prepared_by: string; prepared_by_name: string; approved_by_name: string | null; approved_at: string | null;
+}
+export interface Firm { id: string; name: string; contacts: string | null; specializations: string | null; conflict_declared: boolean; conflict_note: string | null; active: boolean }
+export interface Engagement {
+  id: string; matter_id: string; firm_id: string; firm_name: string; lead_counsel: string | null; terms: string | null;
+  start_date: string; end_date: string | null; currency: string; budget_amount: number | null; fee_cap: number | null;
+  conflict_status: string; status: "active" | "ended"; rating: number | null; evaluation: string | null;
+}
+export interface Cost {
+  id: string; matter_id: string; engagement_id: string | null; kind: string; txn_date: string; currency: string; amount: number;
+  fx_rate: number | null; fx_date: string | null; fx_source: string | null; ledger_ref: string | null; description: string | null;
+  reconciled_by_name: string | null; reconciled_at: string | null; created_by: string;
+}
+export interface Decision {
+  id: string; matter_id: string; proceeding_id: string | null; document_id: string | null; decided_on: string; decision_type: string; outcome: string;
+  summary: string; currency: string | null; amount_awarded: number | null; costs_awarded: number | null; award_direction: string | null;
+  served_on: string | null; finality: string; appeal_assessment: string | null;
+}
+export interface Settlement {
+  id: string; matter_id: string; proposed_on: string; direction: string; currency: string | null; amount: number | null; terms: string;
+  authority: string; expires_on: string | null; status: string; proposed_by: string; proposed_by_name: string;
+  approved_by_name: string | null; approved_at: string | null; decision_note: string | null;
+}
+export interface Obligation {
+  id: string; matter_id: string; decision_id: string | null; settlement_id: string | null; kind: string; description: string;
+  currency: string | null; amount: number | null; due_date: string | null; status: string; evidence_note: string | null;
+  completed_at: string | null; reconciled_by_name: string | null; reconciled_at: string | null;
+}
+
+export interface MatterMoney {
+  exposures: Exposure[]; provisions: Provision[]; engagements: Engagement[]; costs: Cost[];
+  decisions: Decision[]; settlements: Settlement[]; obligations: Obligation[];
+}
+
+const NUMS = ["claim_amount", "counterclaim_amount", "low_amount", "base_amount", "high_amount", "provision_amount", "amount", "budget_amount", "fee_cap", "amount_awarded", "costs_awarded", "fx_rate"];
+const fixNums = <T,>(r: Row): T => {
+  const o: Row = { ...r };
+  for (const k of NUMS) if (k in o) o[k] = num(o[k]);
+  return o as T;
+};
+
+/** Everything financial on matters (one matter, or all the user's finance view covers). */
+export async function getMoney(matterId?: string): Promise<MatterMoney> {
+  const supabase = createClient();
+  const f = (q: any) => (matterId ? q.eq("matter_id", matterId) : q);
+  const [ex, pr, en, co, de, se, ob] = await Promise.all([
+    f(supabase.from("legal_exposures").select("*, a:profiles!legal_exposures_assessed_by_fkey(full_name, email), b:profiles!legal_exposures_approved_by_fkey(full_name, email)")).order("assessed_on", { ascending: false }),
+    f(supabase.from("legal_provisions").select("*, a:profiles!legal_provisions_prepared_by_fkey(full_name, email), b:profiles!legal_provisions_approved_by_fkey(full_name, email)")).order("review_date", { ascending: false }),
+    f(supabase.from("legal_engagements").select("*, firm:legal_firms(name)")).order("start_date", { ascending: false }),
+    f(supabase.from("legal_costs").select("*, r:profiles!legal_costs_reconciled_by_fkey(full_name, email)")).order("txn_date", { ascending: false }),
+    f(supabase.from("legal_decisions").select("*")).order("decided_on", { ascending: false }),
+    f(supabase.from("legal_settlements").select("*, a:profiles!legal_settlements_proposed_by_fkey(full_name, email), b:profiles!legal_settlements_approved_by_fkey(full_name, email)")).order("proposed_on", { ascending: false }),
+    f(supabase.from("legal_obligations").select("*, r:profiles!legal_obligations_reconciled_by_fkey(full_name, email)")).order("due_date", { ascending: true, nullsFirst: false }),
+  ]);
+  const rows = (x: { data: unknown }) => (x.data ?? []) as Row[];
+  return {
+    exposures: rows(ex).map((r) => ({ ...fixNums<Exposure>(r), assessed_by_name: personName(r.a), approved_by_name: r.b ? personName(r.b) : null })),
+    provisions: rows(pr).map((r) => ({ ...fixNums<Provision>(r), prepared_by_name: personName(r.a), approved_by_name: r.b ? personName(r.b) : null })),
+    engagements: rows(en).map((r) => ({ ...fixNums<Engagement>(r), firm_name: (one(r.firm)?.name as string) ?? "—" })),
+    costs: rows(co).map((r) => ({ ...fixNums<Cost>(r), reconciled_by_name: r.r ? personName(r.r) : null })),
+    decisions: rows(de).map((r) => fixNums<Decision>(r)),
+    settlements: rows(se).map((r) => ({ ...fixNums<Settlement>(r), proposed_by_name: personName(r.a), approved_by_name: r.b ? personName(r.b) : null })),
+    obligations: rows(ob).map((r) => ({ ...fixNums<Obligation>(r), reconciled_by_name: r.r ? personName(r.r) : null })),
+  };
+}
+
+export async function listFirms(): Promise<Firm[]> {
+  const supabase = createClient();
+  const { data } = await supabase.from("legal_firms").select("id, name, contacts, specializations, conflict_declared, conflict_note, active").order("name");
+  return (data ?? []) as Firm[];
+}
+
+/** Matters whose money the user may see (reference and title only — no strategy). */
+export async function financeMatters(): Promise<{ id: string; ref: string; title: string; stage: Stage; risk_rating: Risk; category: string; officer: string }[]> {
+  const supabase = createClient();
+  const { data } = await supabase.rpc("legal_finance_matters");
+  return (data ?? []) as { id: string; ref: string; title: string; stage: Stage; risk_rating: Risk; category: string; officer: string }[];
 }

@@ -1,7 +1,9 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { legalLog, level, requireLegal } from "@/lib/legal/access";
-import { getMatter, getMatterHistory, getSettings, listDeadlines, listDocuments, listHolds, listLegalMembers, listParties, type HistoryEntry } from "@/lib/legal/data";
+import { getMatter, getMatterHistory, getMoney, getSettings, listDeadlines, listDocuments, listFirms, listHolds, listLegalMembers, listParties, type HistoryEntry } from "@/lib/legal/data";
+import { CounselCard, DisputeCard, ExposureCard, type MoneyFlags } from "../../_components/money-cards";
+import { ConvertButton } from "../../_components/finance-forms";
 import { DocumentList, HoldList } from "../../_components/document-list";
 import { DocumentUpload, HoldForm } from "../../_components/document-forms";
 import { DeadlineList } from "../../_components/deadline-list";
@@ -72,8 +74,9 @@ export default async function MatterPage({ params }: { params: Promise<{ id: str
   }
   await legalLog("view", "legal_matters", m.id, m.ref, "Opened the matter");
   const supabase = createClient();
-  const [{ data: editable }, settings, members, parties, history, deadlines, documents, holds] = await Promise.all([
+  const [{ data: editable }, { data: finVisible }, settings, members, parties, history, deadlines, documents, holds, money, firms] = await Promise.all([
     supabase.rpc("legal_matter_editable", { p_matter: m.id }),
+    supabase.rpc("legal_finance_visible", { p_matter: m.id }),
     getSettings(),
     listLegalMembers(),
     listParties(),
@@ -81,8 +84,18 @@ export default async function MatterPage({ params }: { params: Promise<{ id: str
     listDeadlines({ matterId: m.id }),
     listDocuments(m.id),
     listHolds(m.id),
+    getMoney(m.id),
+    listFirms(),
   ]);
   const canEdit = !!editable;
+  const moneyFlags: MoneyFlags = {
+    userId: access.userId,
+    canEdit,
+    financeVisible: !!finVisible,
+    exposureApprove: level(access, "exposure.approve") !== "none",
+    financeApprove: level(access, "finance.approve") !== "none",
+    settlementApprove: level(access, "settlement.approve") !== "none",
+  };
   const open = m.stage !== "closed";
   const canGrant = level(access, "matters.grant") === "all";
   const canApprove = level(access, "matters.approve") !== "none";
@@ -127,7 +140,9 @@ export default async function MatterPage({ params }: { params: Promise<{ id: str
       </header>
 
       {canEdit && open && (
-        <Card title="Stage"><StageForm matterId={m.id} stage={m.stage} /></Card>
+        <Card title="Stage" actions={m.matter_type === "pre_litigation" ? <ConvertButton matterId={m.id} /> : undefined}>
+          <StageForm matterId={m.id} stage={m.stage} />
+        </Card>
       )}
 
       <div className="grid gap-4 lg:grid-cols-2">
@@ -180,6 +195,7 @@ export default async function MatterPage({ params }: { params: Promise<{ id: str
                     {PROCEEDING_KIND_LABEL[p.kind]}
                     {p.parent_id && procById.get(p.parent_id) && <span className="block text-xs text-muted-foreground">↳ follows {procLabel(procById.get(p.parent_id)!)}</span>}
                     {p.notes && <span className="block text-xs text-muted-foreground">{p.notes}</span>}
+                    {(p.tribunal || p.seat) && <span className="block text-xs text-muted-foreground">Tribunal: {p.tribunal ?? "—"} · seat {p.seat ?? "—"}</span>}
                   </td>
                   <td className="py-2">{p.court}{p.case_number ? ` · ${p.case_number}` : ""}{p.jurisdiction ? <span className="block text-xs text-muted-foreground">{p.jurisdiction}</span> : null}</td>
                   <td className="py-2 text-xs">{p.our_role ? OUR_ROLE_LABEL[p.our_role] : "—"}</td>
@@ -233,6 +249,10 @@ export default async function MatterPage({ params }: { params: Promise<{ id: str
           </div>
         )}
       </Card>
+
+      {finVisible ? <ExposureCard m={money} matterId={m.id} f={moneyFlags} base={settings.baseCurrency} /> : null}
+      {finVisible ? <CounselCard m={money} matterId={m.id} f={moneyFlags} base={settings.baseCurrency} firms={firms} /> : null}
+      <DisputeCard m={money} matterId={m.id} f={moneyFlags} base={settings.baseCurrency} proceedings={m.proceedings.map((p) => ({ id: p.id, label: procLabel(p) }))} documents={documents} />
 
       <Card title={`Tasks · ${openTasks.length} open`}>
         <ul className="mb-3 divide-y text-sm">
