@@ -18,6 +18,7 @@ import { adminSubmenu, canSeeAdminConsole, type AdminFlags } from "@/app/(portal
 import { isTrainingAdmin as getIsTrainingAdmin } from "@/lib/training";
 import { getMyPermissions } from "@/lib/permissions-server";
 import { hasPermission } from "@/lib/permissions";
+import { getGrcAccess } from "@/lib/grc/access";
 import { NavLinks, type NavLink } from "./nav-links";
 
 /**
@@ -35,7 +36,7 @@ export async function Sidebar({
   brandName?: string;
   logoUrl?: string | null;
 }) {
-  const [services, access, isManager, isTrainingAdmin, perms, isSavingsApprover, myDriver, approvalAccess, shuttlesOn] = await Promise.all([
+  const [services, access, isManager, isTrainingAdmin, perms, isSavingsApprover, myDriver, approvalAccess, shuttlesOn, grc] = await Promise.all([
     getActiveServices(),
     getAccess(),
     hasDirectReports(),
@@ -45,6 +46,8 @@ export async function Sidebar({
     getMyDriver(),
     getApprovalAccess(),
     hasActiveShuttles(),
+    // MyGRC membership comes only from its own access list, never a portal role.
+    getGrcAccess().catch(() => ({ member: false })),
   ]);
   // Full offshore managers drive the admin console's offshore section; the
   // Dispatcher additionally gets the (scoped) offshore submenu but not the
@@ -199,6 +202,12 @@ export async function Sidebar({
       defaultSubKey: "overview",
       subItems: adminSubmenu(adminFlags),
     });
+  }
+
+  // MyGRC is not a tenant subscription: the link appears only for people with
+  // an active grant on the MyGRC access list (the module gates every page itself).
+  if (grc.member) {
+    links.push({ name: "MyGRC", href: "/grc", icon: "Scale" });
   }
 
   // Reports hub: every user has at least the personal "My meals" report.
