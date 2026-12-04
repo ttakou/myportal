@@ -10,6 +10,7 @@ export function LegalNav({ manage, trail }: { manage: boolean; trail: boolean })
     { href: "/legal", label: "Overview", exact: true },
     { href: "/legal/matters", label: "Litigation register" },
     { href: "/legal/calendar", label: "Court calendar" },
+    { href: "/legal/holds", label: "Legal holds" },
     ...(manage ? [{ href: "/legal/access", label: "Access & settings" }] : []),
     ...(trail ? [{ href: "/legal/trail", label: "Audit trail" }] : []),
   ];
@@ -31,7 +32,7 @@ export function LegalNav({ manage, trail }: { manage: boolean; trail: boolean })
           </Link>
         );
       })}
-      <span className="ml-auto hidden text-xs text-muted-foreground md:inline">Coming next: Documents & legal hold · Exposure & counsel · Reports</span>
+      <span className="ml-auto hidden text-xs text-muted-foreground md:inline">Coming next: Exposure & counsel · Settlements · Reports</span>
     </nav>
   );
 }
