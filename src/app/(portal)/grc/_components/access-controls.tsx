@@ -4,7 +4,7 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { SearchSelect } from "@/components/ui/search-select";
-import { grantAccess, revokeAccess, saveSettings, setRolePermission } from "../actions";
+import { grantAccess, revokeAccess, saveSettings, setRolePermission, updateAccess } from "../actions";
 import type { GrcCap, GrcLevel } from "@/lib/grc/access";
 
 const field = "w-full rounded-md border bg-background px-2 py-1.5 text-sm";
@@ -198,5 +198,112 @@ export function SettingsForm({ appetite, reviewMonths, departments }: { appetite
         {msg && <span className="text-sm text-muted-foreground">{msg}</span>}
       </div>
     </div>
+  );
+}
+
+export interface GrantRowData {
+  id: string;
+  name: string;
+  roleKey: string;
+  roleName: string;
+  departments: string[] | null;
+  validUntil: string | null;
+  granted: string;
+  note: string | null;
+}
+
+/** One person on the access list: Edit opens the grant's role, departments, end date and note below the row. */
+export function GrantRow({ g, roles, departments }: { g: GrantRowData; roles: { key: string; name: string }[]; departments: string[] }) {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [role, setRole] = useState(g.roleKey);
+  const [depts, setDepts] = useState<string[]>(g.departments ?? []);
+  const [until, setUntil] = useState(g.validUntil ? g.validUntil.slice(0, 10) : "");
+  const [note, setNote] = useState(g.note ?? "");
+  const [reason, setReason] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [pending, start] = useTransition();
+  const allDepts = [...new Set([...departments, ...(g.departments ?? [])])];
+
+  const save = () => {
+    if (!reason.trim()) {
+      setError("Give the reason for the change (recorded in the audit trail).");
+      return;
+    }
+    setError(null);
+    start(async () => {
+      const res = await updateAccess(g.id, { roleKey: role, departments: depts.length ? depts : null, validUntil: until || null, note, reason });
+      if (!res.ok) setError(res.error ?? "Could not save.");
+      else {
+        setOpen(false);
+        setReason("");
+        router.refresh();
+      }
+    });
+  };
+
+  return (
+    <>
+      <tr>
+        <td className="py-2 font-medium">{g.name}</td>
+        <td className="py-2">{g.roleName}</td>
+        <td className="py-2">{g.departments?.join(", ") ?? "All"}</td>
+        <td className="py-2">{g.validUntil ? new Date(g.validUntil).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }) : "No end date"}</td>
+        <td className="py-2 text-muted-foreground">{g.granted}{g.note ? ` · ${g.note}` : ""}</td>
+        <td className="py-2 text-right">
+          <span className="inline-flex items-start gap-2">
+            <Button type="button" size="sm" variant="outline" aria-expanded={open} onClick={() => { setOpen((o) => !o); setError(null); }}>
+              {open ? "Close" : "Edit"}
+            </Button>
+            <RevokeButton grantId={g.id} name={g.name} />
+          </span>
+        </td>
+      </tr>
+      {open && (
+        <tr>
+          <td colSpan={6} className="pb-4">
+            <fieldset disabled={pending} className="space-y-3 rounded-lg border bg-muted/30 p-3">
+              <legend className="px-1 text-sm font-semibold">Change {g.name}&apos;s access</legend>
+              <div className="grid gap-3 md:grid-cols-3">
+                <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+                  MyGRC role
+                  <select value={role} onChange={(e) => setRole(e.target.value)} className={field}>
+                    {roles.map((r) => <option key={r.key} value={r.key}>{r.name}</option>)}
+                  </select>
+                </label>
+                <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+                  Valid until (empty = no end date)
+                  <input type="date" value={until} onChange={(e) => setUntil(e.target.value)} className={field} />
+                </label>
+                <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+                  Note (why this access)
+                  <input value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} className={field} />
+                </label>
+              </div>
+              <fieldset className="text-xs text-muted-foreground">
+                <legend className="mb-1">Departments for “department-scoped” rights (none ticked = all departments)</legend>
+                <div className="flex flex-wrap gap-x-4 gap-y-1">
+                  {allDepts.map((d) => (
+                    <label key={d} className="flex items-center gap-1.5 text-sm text-foreground">
+                      <input type="checkbox" checked={depts.includes(d)} onChange={(e) => setDepts((x) => (e.target.checked ? [...x, d] : x.filter((y) => y !== d)))} />
+                      {d}
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+              <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+                Reason for the change (required, recorded)
+                <input value={reason} onChange={(e) => setReason(e.target.value)} maxLength={500} className={field} />
+              </label>
+              <div className="flex items-center gap-3">
+                <Button type="button" size="sm" onClick={save}>Save changes</Button>
+                <Button type="button" size="sm" variant="ghost" onClick={() => setOpen(false)}>Cancel</Button>
+                {error && <span role="alert" className="text-sm text-destructive">{error}</span>}
+              </div>
+            </fieldset>
+          </td>
+        </tr>
+      )}
+    </>
   );
 }
