@@ -295,7 +295,7 @@ export function RemoveButton({ table, id, matterId, what }: { table: "legal_matt
 }
 
 export function ProceedingForm({ matterId, parents, courts }: { matterId: string; parents: { id: string; label: string }[]; courts: string[] }) {
-  const blank: ProceedingInput = { parentId: "", kind: "first_instance", court: "", jurisdiction: "", caseNumber: "", filedDate: "", ourRole: "defendant", notes: "" };
+  const blank: ProceedingInput = { parentId: "", kind: "first_instance", court: "", jurisdiction: "", caseNumber: "", filedDate: "", ourRole: "defendant", notes: "", tribunal: "", seat: "" };
   const [v, setV] = useState<ProceedingInput>(blank);
   const { pending, error, run } = useRun();
   const set = (k: keyof ProceedingInput) => (x: string) => setV((o) => ({ ...o, [k]: x }));
@@ -314,6 +314,12 @@ export function ProceedingForm({ matterId, parents, courts }: { matterId: string
         <label className={label}>Jurisdiction<input value={v.jurisdiction ?? ""} onChange={(e) => set("jurisdiction")(e.target.value)} className={field} /></label>
         <label className={label}>Appeal / follow-up of<Select value={v.parentId ?? ""} onChange={set("parentId")} options={Object.fromEntries(parents.map((p) => [p.id, p.label]))} empty="— (new proceeding)" /></label>
         <label className={label}>Notes<input value={v.notes ?? ""} onChange={(e) => set("notes")(e.target.value)} className={field} /></label>
+        {v.kind === "arbitration" && (
+          <>
+            <label className={`${label} md:col-span-2`}>Tribunal (arbitrators, institution)<input value={v.tribunal ?? ""} onChange={(e) => set("tribunal")(e.target.value)} className={field} placeholder="e.g. CCJA — sole arbitrator X" /></label>
+            <label className={label}>Seat<input value={v.seat ?? ""} onChange={(e) => set("seat")(e.target.value)} className={field} placeholder="e.g. Abidjan" /></label>
+          </>
+        )}
       </div>
       <div className="flex items-center gap-3">
         <Button type="button" onClick={() => run(() => addProceeding(matterId, v), () => setV(blank))}>Add proceeding</Button>

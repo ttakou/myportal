@@ -12,7 +12,7 @@ export interface LegalNavItem {
   matchPrefix?: boolean;
 }
 
-export type LegalMenuLevels = Record<"matters.edit" | "access.manage" | "log.view", LegalLevel>;
+export type LegalMenuLevels = Record<"matters.edit" | "access.manage" | "log.view" | "finance.view" | "counsel.manage", LegalLevel>;
 
 export function legalSubmenu(l: LegalMenuLevels): LegalNavItem[] {
   const items: LegalNavItem[] = [
@@ -22,6 +22,8 @@ export function legalSubmenu(l: LegalMenuLevels): LegalNavItem[] {
     { section: "Litigation", key: "holds", label: "Legal holds", icon: "Lock", href: "/legal/holds" },
   ];
   if (l["matters.edit"] !== "none") items.push({ section: "Litigation", key: "matter-new", label: "New matter", icon: "Plus", href: "/legal/matters/new" });
+  if (l["matters.edit"] !== "none" || l["finance.view"] !== "none" || l["counsel.manage"] !== "none") items.push({ section: "Money & counsel", key: "counsel", label: "External counsel", icon: "Briefcase", href: "/legal/counsel" });
+  if (l["finance.view"] !== "none") items.push({ section: "Money & counsel", key: "finance", label: "Financial view", icon: "Banknote", href: "/legal/finance" });
   if (l["access.manage"] === "all") items.push({ section: "Administration", key: "access", label: "Access & settings", icon: "KeyRound", href: "/legal/access" });
   if (l["log.view"] === "all") items.push({ section: "Administration", key: "trail", label: "Audit trail", icon: "History", href: "/legal/trail" });
   return items;

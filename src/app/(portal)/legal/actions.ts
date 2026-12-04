@@ -239,6 +239,8 @@ export interface ProceedingInput {
   filedDate?: string;
   ourRole?: string;
   notes?: string;
+  tribunal?: string;
+  seat?: string;
 }
 
 export async function addProceeding(matterId: string, v: ProceedingInput): Promise<ActionResult> {
@@ -258,6 +260,8 @@ export async function addProceeding(matterId: string, v: ProceedingInput): Promi
     filed_date: dateOrNull(v.filedDate),
     our_role: oneOf(v.ourRole, OUR_ROLES),
     notes: clean(v.notes, 2000) || null,
+    tribunal: clean(v.tribunal, 300) || null,
+    seat: clean(v.seat, 120) || null,
   });
   if (error) return error.code === "23505" ? { ok: false, error: "This court reference is already registered for that court." } : dbError(error, "Not allowed on this matter.");
   refresh(matterId);

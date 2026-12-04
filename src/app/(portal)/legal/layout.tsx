@@ -24,7 +24,12 @@ export default async function LegalLayout({ children }: { children: React.ReactN
           <p className="text-xs text-muted-foreground">Legal affairs &amp; litigation · privileged and confidential · every action is recorded</p>
         </div>
       </div>
-      <LegalNav manage={level(access, "access.manage") === "all"} trail={level(access, "log.view") === "all"} />
+      <LegalNav
+        manage={level(access, "access.manage") === "all"}
+        trail={level(access, "log.view") === "all"}
+        finance={level(access, "finance.view") !== "none"}
+        counsel={level(access, "matters.edit") !== "none" || level(access, "finance.view") !== "none" || level(access, "counsel.manage") !== "none"}
+      />
       {children}
     </div>
   );
