@@ -1,7 +1,9 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { legalLog, level, requireLegal } from "@/lib/legal/access";
-import { getMatter, getMatterHistory, getSettings, listDeadlines, listLegalMembers, listParties, type HistoryEntry } from "@/lib/legal/data";
+import { getMatter, getMatterHistory, getSettings, listDeadlines, listDocuments, listHolds, listLegalMembers, listParties, type HistoryEntry } from "@/lib/legal/data";
+import { DocumentList, HoldList } from "../../_components/document-list";
+import { DocumentUpload, HoldForm } from "../../_components/document-forms";
 import { DeadlineList } from "../../_components/deadline-list";
 import { DeadlineForm } from "../../_components/deadline-forms";
 import {
@@ -70,13 +72,15 @@ export default async function MatterPage({ params }: { params: Promise<{ id: str
   }
   await legalLog("view", "legal_matters", m.id, m.ref, "Opened the matter");
   const supabase = createClient();
-  const [{ data: editable }, settings, members, parties, history, deadlines] = await Promise.all([
+  const [{ data: editable }, settings, members, parties, history, deadlines, documents, holds] = await Promise.all([
     supabase.rpc("legal_matter_editable", { p_matter: m.id }),
     getSettings(),
     listLegalMembers(),
     listParties(),
     getMatterHistory(m.id),
     listDeadlines({ matterId: m.id }),
+    listDocuments(m.id),
+    listHolds(m.id),
   ]);
   const canEdit = !!editable;
   const open = m.stage !== "closed";
@@ -202,6 +206,30 @@ export default async function MatterPage({ params }: { params: Promise<{ id: str
               defaultOwner={m.officer_id}
               defaultReminders={settings.reminderDays}
             />
+          </div>
+        )}
+      </Card>
+
+      <Card
+        title={`Documents & evidence · ${documents.filter((d) => !d.disposed_at).length}`}
+        actions={level(access, "reports.export") !== "none" && documents.length > 0 ? <a href={`/legal/matters/${m.id}/manifest`} className="text-xs font-medium underline">Evidence manifest (CSV)</a> : undefined}
+      >
+        <DocumentList docs={documents} matterId={m.id} canWork={canEdit} canApprove={canApprove} />
+        {canEdit && (
+          <div className="mt-4 rounded-md border p-3">
+            <DocumentUpload matterId={m.id} proceedings={m.proceedings.map((p) => ({ id: p.id, label: procLabel(p) }))} />
+          </div>
+        )}
+        <p className="mt-2 text-xs text-muted-foreground">
+          Each version keeps its original file and SHA-256 fingerprint; a new version never replaces an earlier one. Privileged documents are hidden from read-only roles. Every view and download is logged in the chain of custody.
+        </p>
+      </Card>
+
+      <Card title={`Legal holds · ${holds.filter((h) => h.status === "active").length} active`}>
+        <HoldList holds={holds} docs={documents} matterId={m.id} canApprove={canApprove} />
+        {canApprove && (
+          <div className="mt-4 rounded-md border p-3">
+            <HoldForm matterId={m.id} documents={documents.filter((d) => !d.disposed_at).map((d) => ({ id: d.id, label: `${d.ref} · ${d.title}` }))} />
           </div>
         )}
       </Card>

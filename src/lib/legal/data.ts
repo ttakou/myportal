@@ -435,3 +435,107 @@ export async function editableMatterIds(userId: string, editLevel: "all" | "assi
     ...((granted ?? []) as Row[]).filter((r) => !r.valid_until || r.valid_until > now).map((r) => String(r.matter_id)),
   ]);
 }
+
+export interface DocVersion {
+  id: string;
+  version: number;
+  original_filename: string;
+  mime_type: string;
+  size_bytes: number;
+  sha256: string;
+  scan_status: string;
+  note: string | null;
+  uploaded_by_name: string;
+  uploaded_at: string;
+}
+
+export interface CustodyEvent {
+  id: number;
+  version_id: string | null;
+  event: string;
+  detail: string | null;
+  actor_name: string;
+  at: string;
+}
+
+export interface LegalDocument {
+  id: string;
+  ref: string;
+  matter_id: string;
+  proceeding_id: string | null;
+  title: string;
+  category: string;
+  classification: "internal" | "confidential" | "privileged";
+  author: string | null;
+  source: string | null;
+  received_date: string | null;
+  retention_class: string;
+  current_version: number;
+  disposed_at: string | null;
+  disposal_reason: string | null;
+  created_at: string;
+  versions: DocVersion[];
+  custody: CustodyEvent[];
+  held: boolean;
+}
+
+export interface LegalHold {
+  id: string;
+  ref: string;
+  matter_id: string;
+  matter_ref: string;
+  matter_title: string;
+  document_ids: string[] | null;
+  reason: string;
+  custodian: string;
+  status: "active" | "released";
+  approved_by_name: string;
+  approved_at: string;
+  released_by_name: string | null;
+  released_at: string | null;
+  release_reason: string | null;
+}
+
+export async function listHolds(matterId?: string): Promise<LegalHold[]> {
+  const supabase = createClient();
+  let q = supabase
+    .from("legal_holds")
+    .select("id, ref, matter_id, document_ids, reason, custodian, status, approved_at, released_at, release_reason, matter:legal_matters(ref, title), approver:profiles!legal_holds_approved_by_fkey(full_name, email), releaser:profiles!legal_holds_released_by_fkey(full_name, email)")
+    .order("status")
+    .order("approved_at", { ascending: false });
+  if (matterId) q = q.eq("matter_id", matterId);
+  const { data } = await q;
+  return ((data ?? []) as Row[]).map((h) => ({
+    ...(h as LegalHold),
+    matter_ref: (one(h.matter)?.ref as string) ?? "",
+    matter_title: (one(h.matter)?.title as string) ?? "",
+    approved_by_name: personName(h.approver),
+    released_by_name: h.releaser ? personName(h.releaser) : null,
+  }));
+}
+
+/** Documents of a matter (privileged ones only for those who may work on it), with versions, custody and hold state. */
+export async function listDocuments(matterId: string): Promise<LegalDocument[]> {
+  const supabase = createClient();
+  const [{ data }, holds] = await Promise.all([
+    supabase
+      .from("legal_documents")
+      .select(
+        "id, ref, matter_id, proceeding_id, title, category, classification, author, source, received_date, retention_class, current_version, disposed_at, disposal_reason, created_at, legal_document_versions(id, version, original_filename, mime_type, size_bytes, sha256, scan_status, note, uploaded_at, uploader:profiles!legal_document_versions_uploaded_by_fkey(full_name, email)), legal_custody_events(id, version_id, event, detail, at, actor:profiles!legal_custody_events_actor_id_fkey(full_name, email))",
+      )
+      .eq("matter_id", matterId)
+      .order("created_at", { ascending: false }),
+    listHolds(matterId),
+  ]);
+  const active = holds.filter((h) => h.status === "active");
+  return ((data ?? []) as Row[]).map((d) => ({
+    ...(d as LegalDocument),
+    versions: ((d.legal_document_versions ?? []) as Row[])
+      .map((v) => ({ ...(v as DocVersion), uploaded_by_name: personName(v.uploader) }))
+      .sort((a, b) => b.version - a.version),
+    custody: ((d.legal_custody_events ?? []) as Row[])
+      .map((c) => ({ ...(c as CustodyEvent), actor_name: c.actor ? personName(c.actor) : "System" }))
+      .sort((a, b) => b.at.localeCompare(a.at)),
+    held: active.some((h) => !h.document_ids || h.document_ids.includes(String(d.id))),
+  }));
+}

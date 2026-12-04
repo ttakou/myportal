@@ -19,6 +19,7 @@ export function legalSubmenu(l: LegalMenuLevels): LegalNavItem[] {
     { section: "Litigation", key: "overview", label: "Overview", icon: "LayoutDashboard", href: "/legal" },
     { section: "Litigation", key: "matters", label: "Litigation register", icon: "Scale", href: "/legal/matters", matchPrefix: true },
     { section: "Litigation", key: "calendar", label: "Court calendar", icon: "CalendarClock", href: "/legal/calendar" },
+    { section: "Litigation", key: "holds", label: "Legal holds", icon: "Lock", href: "/legal/holds" },
   ];
   if (l["matters.edit"] !== "none") items.push({ section: "Litigation", key: "matter-new", label: "New matter", icon: "Plus", href: "/legal/matters/new" });
   if (l["access.manage"] === "all") items.push({ section: "Administration", key: "access", label: "Access & settings", icon: "KeyRound", href: "/legal/access" });
