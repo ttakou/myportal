@@ -1,14 +1,25 @@
 import Link from "next/link";
 import { requireLegal } from "@/lib/legal/access";
-import { getSettings, listMatters, listMyTasks } from "@/lib/legal/data";
+import { getSettings, listDeadlines, listMatters, listMyTasks } from "@/lib/legal/data";
+import { daysBetween, isOverdue, localDay } from "@/lib/legal/calendar";
 import { reviewDue, STAGE_LABEL, OPEN_STAGES } from "@/lib/legal/workflow";
 import { Card, ConfidentialityTag, fmtDate, RiskBadge } from "./_components/ui";
 
 /** Portfolio overview of the matters the user may see (spec §11 indicators that stage 1 can compute). */
 export default async function LegalOverview() {
   const access = await requireLegal("/legal");
-  const [matters, settings, tasks] = await Promise.all([listMatters(), getSettings(), listMyTasks(access.userId)]);
+  const [matters, settings, tasks, deadlines] = await Promise.all([
+    listMatters(),
+    getSettings(),
+    listMyTasks(access.userId),
+    listDeadlines({ fromIso: new Date(Date.now() - 400 * 864e5).toISOString(), toIso: new Date(Date.now() + 15 * 864e5).toISOString() }),
+  ]);
   const today = new Date().toISOString().slice(0, 10);
+  const openDl = deadlines.filter((d) => d.status === "scheduled" && d.matter_stage !== "closed");
+  // Upcoming: verified dates in the next 14 days. Overdue: required dates past due, not done or cancelled.
+  const upcoming = openDl.filter((d) => { const n = daysBetween(today, localDay(d.due_at, d.timezone)); return n >= 0 && n <= 14 && d.verified_by; });
+  const overdueDl = openDl.filter((d) => isOverdue(d, today));
+  const unverifiedSoon = openDl.filter((d) => !d.verified_by && daysBetween(today, localDay(d.due_at, d.timezone)) <= 14);
   const active = matters.filter((m) => m.stage !== "closed");
   const high = active.filter((m) => m.risk_rating === "high" || m.risk_rating === "critical");
   const overdueReview = active.filter((m) => reviewDue(m.last_reviewed, m.intake_date, settings.reviewMonths, today));
@@ -31,11 +42,13 @@ export default async function LegalOverview() {
         <h1 className="text-2xl font-semibold tracking-tight">Overview</h1>
         <p className="text-sm text-muted-foreground">Matters you are allowed to see, as of {fmtDate(today)}. Closed matters are excluded.</p>
       </div>
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-6">
         {tile("Active matters", active.length, "open, any stage", "/legal/matters")}
         {tile("High-risk cases", high.length, "high or critical rating", "/legal/matters?risk=high", high.length ? "text-orange-800" : "")}
         {tile("Reviews overdue", overdueReview.length, `assessment older than ${settings.reviewMonths} months`, undefined, overdueReview.length ? "text-red-800" : "")}
         {tile("My tasks", tasks.length, "open tasks assigned to me")}
+        {tile("Upcoming deadlines", upcoming.length, `verified, next 14 days · ${unverifiedSoon.length} unverified`, "/legal/calendar", unverifiedSoon.length ? "text-amber-800" : "")}
+        {tile("Overdue deadlines", overdueDl.length, "required, past due, still open", "/legal/calendar?view=overdue", overdueDl.length ? "text-red-800" : "")}
       </div>
       <div className="grid gap-4 lg:grid-cols-2">
         <Card title="Active matters by stage">

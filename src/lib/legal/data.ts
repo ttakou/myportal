@@ -20,16 +20,18 @@ export interface LegalSettings {
   courts: string[];
   departments: string[];
   reviewMonths: number;
+  reminderDays: number[];
 }
 
 export async function getSettings(): Promise<LegalSettings> {
   const supabase = createClient();
-  const { data } = await supabase.from("legal_settings").select("categories, courts, departments, review_months").maybeSingle();
+  const { data } = await supabase.from("legal_settings").select("categories, courts, departments, review_months, reminder_days").maybeSingle();
   return {
     categories: (data?.categories as string[]) ?? [],
     courts: (data?.courts as string[]) ?? [],
     departments: (data?.departments as string[]) ?? [],
     reviewMonths: (data?.review_months as number) ?? 3,
+    reminderDays: (data?.reminder_days as number[]) ?? [30, 15, 7, 3, 1],
   };
 }
 
@@ -163,6 +165,75 @@ export interface MatterLink {
   related_title: string | null;
   /** The other side may be hidden from this user. */
   visible: boolean;
+}
+
+export interface DeadlineChange {
+  id: string;
+  from_at: string;
+  to_at: string;
+  reason: string;
+  new_source: string;
+  changed_by_name: string;
+  changed_at: string;
+}
+
+export interface Deadline {
+  id: string;
+  matter_id: string;
+  proceeding_id: string | null;
+  kind: string;
+  title: string;
+  due_at: string;
+  all_day: boolean;
+  timezone: string;
+  location: string | null;
+  source: string;
+  required: boolean;
+  owner_id: string;
+  owner_name: string;
+  reminder_days: number[];
+  status: "scheduled" | "completed" | "cancelled";
+  verified_by: string | null;
+  verified_by_name: string | null;
+  verified_at: string | null;
+  date_entered_by: string;
+  outcome_note: string | null;
+  closed_at: string | null;
+  changes: DeadlineChange[];
+  matter_ref: string;
+  matter_title: string;
+  matter_stage: Stage;
+  confidentiality: Confidentiality;
+}
+
+const DEADLINE_COLUMNS =
+  "id, matter_id, proceeding_id, kind, title, due_at, all_day, timezone, location, source, required, owner_id, reminder_days, status, verified_by, verified_at, date_entered_by, outcome_note, closed_at, owner:profiles!legal_deadlines_owner_id_fkey(full_name, email), verifier:profiles!legal_deadlines_verified_by_fkey(full_name, email), matter:legal_matters(ref, title, stage, confidentiality), legal_deadline_changes(id, from_at, to_at, reason, new_source, changed_at, changer:profiles!legal_deadline_changes_changed_by_fkey(full_name, email))";
+
+function toDeadline(r: Row): Deadline {
+  const m = one(r.matter);
+  return {
+    ...(r as Deadline),
+    owner_name: personName(r.owner),
+    verified_by_name: r.verifier ? personName(r.verifier) : null,
+    matter_ref: (m?.ref as string) ?? "",
+    matter_title: (m?.title as string) ?? "",
+    matter_stage: (m?.stage as Stage) ?? "intake",
+    confidentiality: (m?.confidentiality as Confidentiality) ?? "confidential",
+    changes: ((r.legal_deadline_changes ?? []) as Row[])
+      .map((c) => ({ ...(c as DeadlineChange), changed_by_name: personName(c.changer) }))
+      .sort((a, b) => b.changed_at.localeCompare(a.changed_at)),
+  };
+}
+
+/** Deadlines of every matter the user may see, optionally within a period (by instant). */
+export async function listDeadlines(f: { fromIso?: string; toIso?: string; matterId?: string } = {}): Promise<Deadline[]> {
+  const supabase = createClient();
+  let q = supabase.from("legal_deadlines").select(DEADLINE_COLUMNS).order("due_at").limit(5000);
+  if (f.fromIso) q = q.gte("due_at", f.fromIso);
+  if (f.toIso) q = q.lte("due_at", f.toIso);
+  if (f.matterId) q = q.eq("matter_id", f.matterId);
+  const { data } = await q;
+  return ((data ?? []) as Row[]).map(toDeadline);
 }
 
 export interface MatterDetail extends Matter {
@@ -347,4 +418,20 @@ export async function getTrail(f: { event?: string; entity?: string; q?: string;
   const nameOf = new Map(((people ?? []) as Row[]).map((p) => [String(p.id), String(p.full_name || p.email || "—")]));
   const rows = ((data ?? []) as Row[]).map((r) => ({ ...(r as TrailEntry), actor: r.actor_id ? nameOf.get(String(r.actor_id)) ?? "Unknown user" : "System" }));
   return { rows: rows.slice(0, TRAIL_PAGE), more: rows.length > TRAIL_PAGE };
+}
+
+/** Matters the signed-in user may work on (for showing actions): all, or own and "edit" grants. */
+export async function editableMatterIds(userId: string, editLevel: "all" | "assigned" | "none", visibleIds: string[]): Promise<Set<string>> {
+  if (editLevel === "none") return new Set();
+  if (editLevel === "all") return new Set(visibleIds);
+  const supabase = createClient();
+  const [{ data: own }, { data: granted }] = await Promise.all([
+    supabase.from("legal_matters").select("id").eq("officer_id", userId),
+    supabase.from("legal_members").select("matter_id, valid_until").eq("profile_id", userId).eq("permission", "edit").is("revoked_at", null),
+  ]);
+  const now = new Date().toISOString();
+  return new Set([
+    ...((own ?? []) as Row[]).map((r) => String(r.id)),
+    ...((granted ?? []) as Row[]).filter((r) => !r.valid_until || r.valid_until > now).map((r) => String(r.matter_id)),
+  ]);
 }

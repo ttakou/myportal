@@ -26,5 +26,8 @@ export async function GET(request: Request) {
   if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 500 });
   const { data: reports, error: repErr } = await admin.rpc("grc_send_report_digests", { p_today: today });
   if (repErr) return NextResponse.json({ ok: false, sent: data ?? 0, error: repErr.message }, { status: 500 });
-  return NextResponse.json({ ok: true, sent: data ?? 0, reports: reports ?? 0 });
+  // MyLegal court deadlines (CAL-02): 30/15/7/3/1-day reminders and weekly overdue escalation.
+  const { data: legal, error: legalErr } = await admin.rpc("legal_send_reminders", { p_today: today });
+  if (legalErr) return NextResponse.json({ ok: false, sent: data ?? 0, reports: reports ?? 0, error: legalErr.message }, { status: 500 });
+  return NextResponse.json({ ok: true, sent: data ?? 0, reports: reports ?? 0, legal: legal ?? 0 });
 }

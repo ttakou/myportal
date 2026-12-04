@@ -1,7 +1,9 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { legalLog, level, requireLegal } from "@/lib/legal/access";
-import { getMatter, getMatterHistory, getSettings, listLegalMembers, listParties, type HistoryEntry } from "@/lib/legal/data";
+import { getMatter, getMatterHistory, getSettings, listDeadlines, listLegalMembers, listParties, type HistoryEntry } from "@/lib/legal/data";
+import { DeadlineList } from "../../_components/deadline-list";
+import { DeadlineForm } from "../../_components/deadline-forms";
 import {
   CHRONO_KIND_LABEL,
   CLOSURE_ITEMS,
@@ -68,12 +70,13 @@ export default async function MatterPage({ params }: { params: Promise<{ id: str
   }
   await legalLog("view", "legal_matters", m.id, m.ref, "Opened the matter");
   const supabase = createClient();
-  const [{ data: editable }, settings, members, parties, history] = await Promise.all([
+  const [{ data: editable }, settings, members, parties, history, deadlines] = await Promise.all([
     supabase.rpc("legal_matter_editable", { p_matter: m.id }),
     getSettings(),
     listLegalMembers(),
     listParties(),
     getMatterHistory(m.id),
+    listDeadlines({ matterId: m.id }),
   ]);
   const canEdit = !!editable;
   const open = m.stage !== "closed";
@@ -186,6 +189,21 @@ export default async function MatterPage({ params }: { params: Promise<{ id: str
         </div>
         {canEdit && <ProceedingForm matterId={m.id} parents={m.proceedings.map((p) => ({ id: p.id, label: procLabel(p) }))} courts={settings.courts} />}
         <p className="mt-2 text-xs text-muted-foreground">An appeal is its own record, linked to the original: the original court reference never changes and both stay searchable.</p>
+      </Card>
+
+      <Card title={`Court calendar · ${deadlines.filter((d) => d.status === "scheduled").length} upcoming`}>
+        <DeadlineList items={deadlines} today={today} userId={access.userId} editable={canEdit ? new Set([m.id]) : new Set()} canApprove={canApprove} showMatter={false} />
+        {canEdit && open && (
+          <div className="mt-4 rounded-md border p-3">
+            <DeadlineForm
+              matterId={m.id}
+              people={assignable}
+              proceedings={m.proceedings.map((p) => ({ id: p.id, label: procLabel(p) }))}
+              defaultOwner={m.officer_id}
+              defaultReminders={settings.reminderDays}
+            />
+          </div>
+        )}
       </Card>
 
       <Card title={`Tasks · ${openTasks.length} open`}>
