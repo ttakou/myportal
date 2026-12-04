@@ -18,6 +18,8 @@ export interface NavSubItem {
   matchViews?: string[];
   /** Extra pathnames that also mark this item active (route-based hubs). */
   matchPaths?: string[];
+  /** Also active on sub-pages of its route (e.g. a record under its list), unless another item is that exact page. */
+  matchPrefix?: boolean;
 }
 
 export interface NavLink {
@@ -94,9 +96,11 @@ function SubMenu({ items, defaultKey }: { items: NavSubItem[]; defaultKey?: stri
   const searchParams = useSearchParams();
   const currentView = searchParams.get("view");
 
+  const exactItem = items.some((i) => i.href === pathname);
   const isActive = (si: NavSubItem) => {
     if ((si.matchPaths ?? []).includes(pathname)) return true;
     const [path, qs] = si.href.split("?");
+    if (si.matchPrefix && !exactItem && pathname.startsWith(path + "/")) return true;
     const itemView = qs ? new URLSearchParams(qs).get("view") : null;
     if (pathname !== path) return false;
     if (!itemView) return true;
