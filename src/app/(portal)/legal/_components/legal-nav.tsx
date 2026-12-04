@@ -4,23 +4,13 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
 
-export function LegalNav({ manage, trail, finance, counsel, reports }: { manage: boolean; trail: boolean; finance: boolean; counsel: boolean; reports: boolean }) {
+/** The MyLegal tab bar: the same items as the side panel, minus shortcuts. */
+export function LegalNav({ items }: { items: { href: string; label: string }[] }) {
   const path = usePathname();
-  const links = [
-    { href: "/legal", label: "Overview", exact: true },
-    { href: "/legal/matters", label: "Litigation register" },
-    { href: "/legal/calendar", label: "Court calendar" },
-    { href: "/legal/holds", label: "Legal holds" },
-    ...(counsel ? [{ href: "/legal/counsel", label: "External counsel" }] : []),
-    ...(finance ? [{ href: "/legal/finance", label: "Financial view" }] : []),
-    ...(reports ? [{ href: "/legal/reports", label: "Dashboard & reports" }] : []),
-    ...(manage ? [{ href: "/legal/access", label: "Access & settings" }] : []),
-    ...(trail ? [{ href: "/legal/trail", label: "Audit trail" }] : []),
-  ];
   return (
     <nav aria-label="MyLegal" className="flex flex-wrap items-center gap-1 border-b print:hidden">
-      {links.map((l) => {
-        const on = "exact" in l && l.exact ? path === l.href : path.startsWith(l.href);
+      {items.map((l) => {
+        const on = l.href === "/legal" ? path === l.href : path.startsWith(l.href);
         return (
           <Link
             key={l.href}
