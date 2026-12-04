@@ -346,6 +346,7 @@ export interface LegalRole {
   description: string | null;
   permissions: Record<string, string>;
   is_system: boolean;
+  requires_mfa: boolean;
 }
 
 export interface LegalGrantRow {
@@ -363,7 +364,7 @@ export interface LegalGrantRow {
 export async function getAccessAdmin(): Promise<{ roles: LegalRole[]; grants: LegalGrantRow[] }> {
   const supabase = createClient();
   const [{ data: roles }, { data: grants }] = await Promise.all([
-    supabase.from("legal_roles").select("key, name, description, permissions, is_system").order("is_system", { ascending: false }).order("name"),
+    supabase.from("legal_roles").select("key, name, description, permissions, is_system, requires_mfa").order("is_system", { ascending: false }).order("name"),
     supabase
       .from("legal_access")
       .select("id, profile_id, role_key, valid_until, note, granted_at, revoked_at, person:profiles!legal_access_profile_id_fkey(full_name, email), granter:profiles!legal_access_granted_by_fkey(full_name, email)")

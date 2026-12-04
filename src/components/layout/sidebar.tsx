@@ -218,6 +218,9 @@ export async function Sidebar({
     links.push({ name: "MyGRC", href: "/grc", icon: "Scale", defaultSubKey: "mine", subItems: grcSubmenu(levels) });
   }
   // MyLegal: shown only to people on the MyLegal access list.
+  if (!legal.member && legal.mfaPending) {
+    links.push({ name: "MyLegal", href: "/account/mfa?next=%2Flegal", icon: "Gavel" });
+  }
   if (legal.member) {
     links.push({
       name: "MyLegal",

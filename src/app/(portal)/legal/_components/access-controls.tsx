@@ -4,7 +4,7 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { SearchSelect } from "@/components/ui/search-select";
-import { grantAccess, revokeAccess, saveSettings, setRolePermission, updateAccess } from "../actions";
+import { grantAccess, revokeAccess, saveSettings, setRoleMfa, setRolePermission, updateAccess } from "../actions";
 import type { LegalCap, LegalLevel } from "@/lib/legal/access";
 
 const field = "w-full rounded-md border bg-background px-2 py-1.5 text-sm";
@@ -232,5 +232,34 @@ export function SettingsForm({ categories, courts, departments, reviewMonths, re
         {msg && <span className="text-sm text-muted-foreground">{msg}</span>}
       </div>
     </div>
+  );
+}
+
+export function MfaToggle({ roleKey, value, locked }: { roleKey: string; value: boolean; locked: boolean }) {
+  const router = useRouter();
+  const [v, setV] = useState(value);
+  const [pending, start] = useTransition();
+  return (
+    <label className="inline-flex items-center gap-1 text-xs">
+      <input
+        type="checkbox"
+        checked={v}
+        disabled={locked || pending}
+        aria-label={`${roleKey} requires MFA`}
+        onChange={(e) => {
+          const next = e.target.checked;
+          if (!confirm(next ? "Require a second factor (authenticator app) for everyone holding this role? Their access pauses until they set it up." : "Stop requiring MFA for this role?")) return;
+          setV(next);
+          start(async () => {
+            const r = await setRoleMfa(roleKey, next);
+            if (!r.ok) {
+              setV(!next);
+              window.alert(r.error ?? "Could not change it.");
+            } else router.refresh();
+          });
+        }}
+      />
+      MFA
+    </label>
   );
 }
