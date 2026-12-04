@@ -8,9 +8,7 @@ const LIVE = [
   { href: "/grc", label: "Overview", exact: true },
   { href: "/grc/risks", label: "Risk register" },
 ];
-const NEXT = ["Reports"];
-
-export function GrcNav({ manage, trail, controls, audit, findings, actions }: { manage: boolean; trail: boolean; controls: boolean; audit: boolean; findings: boolean; actions: boolean }) {
+export function GrcNav({ manage, trail, controls, audit, findings, actions, reports }: { manage: boolean; trail: boolean; controls: boolean; audit: boolean; findings: boolean; actions: boolean; reports: boolean }) {
   const path = usePathname();
   const links = [
     ...LIVE,
@@ -18,11 +16,12 @@ export function GrcNav({ manage, trail, controls, audit, findings, actions }: { 
     ...(audit ? [{ href: "/grc/audit", label: "Audit workspace" }] : []),
     ...(findings ? [{ href: "/grc/findings", label: "Findings" }] : []),
     ...(actions ? [{ href: "/grc/actions", label: "Actions" }] : []),
+    ...(reports ? [{ href: "/grc/reports", label: "Reports" }] : []),
     ...(manage ? [{ href: "/grc/access", label: "Access & settings" }] : []),
     ...(trail ? [{ href: "/grc/trail", label: "Audit trail" }] : []),
   ];
   return (
-    <nav aria-label="MyGRC" className="flex flex-wrap items-center gap-1 border-b">
+    <nav aria-label="MyGRC" className="flex flex-wrap items-center gap-1 border-b print:hidden">
       {links.map((l) => {
         const on = "exact" in l && l.exact ? path === l.href : path.startsWith(l.href);
         return (
@@ -39,9 +38,6 @@ export function GrcNav({ manage, trail, controls, audit, findings, actions }: { 
           </Link>
         );
       })}
-      <span className="ml-auto hidden text-xs text-muted-foreground md:inline">
-        Coming next: {NEXT.join(" · ")}
-      </span>
     </nav>
   );
 }

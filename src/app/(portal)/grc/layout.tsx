@@ -17,7 +17,7 @@ export default async function GrcLayout({ children }: { children: React.ReactNod
   const trail = level(access, "log.view") === "all";
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="flex flex-wrap items-center gap-3 print:hidden">
         <span className="flex h-9 w-9 items-center justify-center rounded-md bg-primary text-primary-foreground">
           <ShieldCheck className="h-5 w-5" aria-hidden="true" />
         </span>
@@ -33,6 +33,7 @@ export default async function GrcLayout({ children }: { children: React.ReactNod
         audit={level(access, "audit.view") !== "none"}
         findings={level(access, "findings.view") !== "none"}
         actions={level(access, "actions.view") !== "none"}
+        reports={level(access, "reports.view") !== "none"}
       />
       {children}
     </div>

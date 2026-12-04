@@ -26,6 +26,8 @@ export interface GrcSettings {
   appetite: number;
   reviewMonths: number;
   departments: string[];
+  /** Appetite per risk category; a category not listed uses the general appetite. */
+  categoryAppetite: Record<string, number>;
 }
 
 export interface Assessment {
@@ -81,11 +83,12 @@ export interface Risk {
 
 export async function getSettings(): Promise<GrcSettings> {
   const supabase = createClient();
-  const { data } = await supabase.from("grc_settings").select("appetite_score, review_months, departments").maybeSingle();
+  const { data } = await supabase.from("grc_settings").select("appetite_score, review_months, departments, category_appetite").maybeSingle();
   return {
     appetite: (data?.appetite_score as number) ?? 12,
     reviewMonths: (data?.review_months as number) ?? 6,
     departments: (data?.departments as string[]) ?? [],
+    categoryAppetite: (data?.category_appetite as Record<string, number>) ?? {},
   };
 }
 

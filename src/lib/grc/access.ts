@@ -31,6 +31,8 @@ export type GrcCap =
   | "actions.edit"
   | "actions.verify"
   | "actions.extend"
+  | "reports.view"
+  | "reports.approve"
   | "reports.export"
   | "access.manage"
   | "log.view";
@@ -55,6 +57,8 @@ export const GRC_CAPS: { cap: GrcCap; label: string }[] = [
   { cap: "actions.edit", label: "Create / assign actions" },
   { cap: "actions.verify", label: "Verify actions" },
   { cap: "actions.extend", label: "Approve extensions" },
+  { cap: "reports.view", label: "Dashboards & reports" },
+  { cap: "reports.approve", label: "Approve snapshots / schedule reports" },
   { cap: "reports.export", label: "Export" },
   { cap: "access.manage", label: "Manage access" },
   { cap: "log.view", label: "Read audit trail" },

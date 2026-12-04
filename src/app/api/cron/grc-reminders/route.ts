@@ -9,7 +9,9 @@ export const maxDuration = 60;
  * days, overdue actions escalated weekly to the owner, their line manager and
  * the verifier, and risk reviews due. The rules live in the database function
  * grc_send_reminders; each notice is sent once per item and interval and
- * names references only. Guarded by CRON_SECRET like the other cron routes.
+ * names references only. Then scheduled report delivery (grc_send_report_digests):
+ * the latest approved snapshot, recipients re-checked at send time.
+ * Guarded by CRON_SECRET like the other cron routes.
  */
 export async function GET(request: Request) {
   const secret = process.env.CRON_SECRET;
@@ -19,7 +21,10 @@ export async function GET(request: Request) {
   }
   const admin = createAdminClient();
   if (!admin) return NextResponse.json({ ok: false, error: "Service-role key missing" }, { status: 503 });
-  const { data, error } = await admin.rpc("grc_send_reminders", { p_today: new Date().toISOString().slice(0, 10) });
+  const today = new Date().toISOString().slice(0, 10);
+  const { data, error } = await admin.rpc("grc_send_reminders", { p_today: today });
   if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 500 });
-  return NextResponse.json({ ok: true, sent: data ?? 0 });
+  const { data: reports, error: repErr } = await admin.rpc("grc_send_report_digests", { p_today: today });
+  if (repErr) return NextResponse.json({ ok: false, sent: data ?? 0, error: repErr.message }, { status: 500 });
+  return NextResponse.json({ ok: true, sent: data ?? 0, reports: reports ?? 0 });
 }
