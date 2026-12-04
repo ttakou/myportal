@@ -1,7 +1,9 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { legalLog, level, requireLegal } from "@/lib/legal/access";
-import { getAdvice, listLegalMembers } from "@/lib/legal/data";
+import { getAdvice, listFiles, listLegalMembers } from "@/lib/legal/data";
+import { FileList } from "../../_components/file-list";
+import { FileUpload } from "../../_components/file-forms";
 import { createClient } from "@/lib/supabase/server";
 import { ADVICE_CATEGORY_LABEL, ADVICE_STATUS_LABEL, slaState, URGENCY_LABEL } from "@/lib/legal/advice";
 import { Card, ConfidentialityTag, fmtDate, fmtDateTime } from "../../_components/ui";
@@ -22,7 +24,7 @@ export default async function AdviceRecord({ params }: { params: Promise<{ id: s
   const handler = !!isHandler;
   const requester = r.requester_id === access.userId;
   const canApprove = level(access, "advice.approve") !== "none";
-  const members = handler ? await listLegalMembers() : [];
+  const [members, files] = await Promise.all([handler ? listLegalMembers() : Promise.resolve([]), listFiles("advice", [r.id])]);
   const handlers = members.filter((m) => m.roles.some((x) => ["owner", "legal_manager", "legal_officer"].includes(x)));
   const today = new Date().toISOString().slice(0, 10);
   const open = !["delivered", "closed", "withdrawn"].includes(r.status);
@@ -66,6 +68,16 @@ export default async function AdviceRecord({ params }: { params: Promise<{ id: s
           ))}
         </Card>
       )}
+
+      <Card title={`Attachments · ${files.length}`}>
+        <FileList files={files} shareFor={handler ? r.id : undefined} />
+        {files.length === 0 && <p className="text-sm text-muted-foreground">No attachment.</p>}
+        {open && (handler || requester) && (
+          <div className="mt-3">
+            <FileUpload container="advice" id={r.id} label={handler ? "Attach (kept Legal-only until shared)" : "Attach a document"} />
+          </div>
+        )}
+      </Card>
 
       <Card title="Conversation">
         <ol className="mb-3 space-y-2 text-sm">
