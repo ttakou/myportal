@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { alertTone, StatTile } from "@/components/ui/stat-tile";
 import { can, level, requireGrc } from "@/lib/grc/access";
 import { getSettings, listRisks } from "@/lib/grc/data";
 import { countOverdueActions } from "@/lib/grc/actions-data";
@@ -36,14 +37,6 @@ export default async function GrcOverview() {
     byDept.set(r.department, d);
   }
 
-  const tile = (label: string, value: string | number, note: string, tone = "") => (
-    <div className="rounded-lg border bg-card p-4">
-      <p className="text-xs text-muted-foreground">{label}</p>
-      <p className={`mt-1 text-3xl font-semibold tabular-nums ${tone}`}>{value}</p>
-      <p className="mt-1 text-xs text-muted-foreground">{note}</p>
-    </div>
-  );
-
   return (
     <div className="space-y-5">
       <div>
@@ -51,16 +44,12 @@ export default async function GrcOverview() {
         <p className="text-sm text-muted-foreground">Active, approved risks you are allowed to see. Appetite: residual score {settings.appetite} or more.</p>
       </div>
       <div className={`grid grid-cols-2 gap-3 ${seesActions ? "lg:grid-cols-6" : "lg:grid-cols-5"}`}>
-        {tile("Active risks", active.length, "approved and in force")}
-        {tile("Critical (20–25)", critical, "residual score", critical ? "text-red-800" : "")}
-        {tile("Above appetite", above.length, `${accepted} accepted with authority`, above.length ? "text-orange-800" : "")}
-        {tile("Reviews due in 30 days", reviewsDue.length, `${overdueReviews} already overdue`, overdueReviews ? "text-orange-800" : "")}
-        {seesActions && (
-          <Link href="/grc/actions?view=overdue" className="rounded-lg hover:ring-2 hover:ring-ring">
-            {tile("Overdue actions", overdueActions, "past their approved due date", overdueActions ? "text-red-800" : "")}
-          </Link>
-        )}
-        {tile("Waiting for you", toApprove.length + toReview.length, `${toApprove.length} to approve · ${toReview.length} to review`)}
+        <StatTile label="Active risks" value={active.length} note="approved and in force" tone="info" />
+        <StatTile label="Critical (20–25)" value={critical} note="residual score" tone={alertTone(critical, "bad")} />
+        <StatTile label="Above appetite" value={above.length} note={`${accepted} accepted with authority`} tone={alertTone(above.length, "warn")} />
+        <StatTile label="Reviews due in 30 days" value={reviewsDue.length} note={`${overdueReviews} already overdue`} tone={overdueReviews ? "warn" : reviewsDue.length ? "watch" : "good"} />
+        {seesActions && <StatTile label="Overdue actions" value={overdueActions} note="past their approved due date" href="/grc/actions?view=overdue" tone={alertTone(overdueActions, "bad")} />}
+        <StatTile label="Waiting for you" value={toApprove.length + toReview.length} note={`${toApprove.length} to approve · ${toReview.length} to review`} tone={toApprove.length + toReview.length ? "people" : "good"} />
       </div>
       <div className="grid gap-4 lg:grid-cols-2">
         <Card title="Residual risk heatmap">

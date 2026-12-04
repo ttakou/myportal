@@ -5,6 +5,7 @@ import { getSettings, listDeadlines, listMatters, listMyTasks } from "@/lib/lega
 import { daysBetween, isOverdue, localDay } from "@/lib/legal/calendar";
 import { reviewDue, STAGE_LABEL, OPEN_STAGES } from "@/lib/legal/workflow";
 import { Card, ConfidentialityTag, fmtDate, RiskBadge } from "./_components/ui";
+import { alertTone, STAGE_BAR, StatTile } from "@/components/ui/stat-tile";
 
 /** Portfolio overview of the matters the user may see (spec §11 indicators that stage 1 can compute). */
 export default async function LegalOverview() {
@@ -28,17 +29,6 @@ export default async function LegalOverview() {
   const overdueReview = active.filter((m) => reviewDue(m.last_reviewed, m.intake_date, settings.reviewMonths, today));
   const mine = active.filter((m) => m.officer_id === access.userId);
   const byStage = OPEN_STAGES.map((s) => ({ s, n: active.filter((m) => m.stage === s).length }));
-  const tile = (label: string, value: number, note: string, href?: string, tone = "") => {
-    const body = (
-      <div className="h-full rounded-lg border bg-card p-4">
-        <p className="text-xs text-muted-foreground">{label}</p>
-        <p className={`mt-1 text-3xl font-semibold tabular-nums ${tone}`}>{value}</p>
-        <p className="mt-1 text-xs text-muted-foreground">{note}</p>
-      </div>
-    );
-    return href ? <Link href={href} className="rounded-lg hover:ring-2 hover:ring-ring">{body}</Link> : body;
-  };
-
   return (
     <div className="space-y-5">
       <div>
@@ -46,12 +36,12 @@ export default async function LegalOverview() {
         <p className="text-sm text-muted-foreground">Matters you are allowed to see, as of {fmtDate(today)}. Closed matters are excluded.</p>
       </div>
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-6">
-        {tile("Active matters", active.length, "open, any stage", "/legal/matters")}
-        {tile("High-risk cases", high.length, "high or critical rating", "/legal/matters?risk=high", high.length ? "text-orange-800" : "")}
-        {tile("Reviews overdue", overdueReview.length, `assessment older than ${settings.reviewMonths} months`, undefined, overdueReview.length ? "text-red-800" : "")}
-        {tile("My tasks", tasks.length, "open tasks assigned to me")}
-        {tile("Upcoming deadlines", upcoming.length, `verified, next 14 days · ${unverifiedSoon.length} unverified`, "/legal/calendar", unverifiedSoon.length ? "text-amber-800" : "")}
-        {tile("Overdue deadlines", overdueDl.length, "required, past due, still open", "/legal/calendar?view=overdue", overdueDl.length ? "text-red-800" : "")}
+        <StatTile label="Active matters" value={active.length} note="open, any stage" href="/legal/matters" tone="info" />
+        <StatTile label="High-risk cases" value={high.length} note="high or critical rating" href="/legal/matters?risk=high" tone={alertTone(high.length, "warn")} />
+        <StatTile label="Reviews overdue" value={overdueReview.length} note={`assessment older than ${settings.reviewMonths} months`} tone={alertTone(overdueReview.length, "bad")} />
+        <StatTile label="My tasks" value={tasks.length} note="open tasks assigned to me" tone="people" />
+        <StatTile label="Upcoming deadlines" value={upcoming.length} note={`verified, next 14 days · ${unverifiedSoon.length} unverified`} href="/legal/calendar" tone={unverifiedSoon.length ? "watch" : "time"} />
+        <StatTile label="Overdue deadlines" value={overdueDl.length} note="required, past due, still open" href="/legal/calendar?view=overdue" tone={alertTone(overdueDl.length, "bad")} />
       </div>
       <div className="grid gap-4 lg:grid-cols-2">
         <Card title="Active matters by stage">
@@ -59,7 +49,7 @@ export default async function LegalOverview() {
             {byStage.map(({ s, n }) => (
               <li key={s} className="flex items-center gap-3">
                 <span className="w-28 shrink-0">{STAGE_LABEL[s]}</span>
-                <span className="h-2 rounded bg-primary/70" style={{ width: `${active.length ? Math.max(2, (n / active.length) * 100) : 0}%` }} aria-hidden="true" />
+                <span className={`h-2 rounded ${STAGE_BAR[s]}`} style={{ width: `${active.length ? Math.max(2, (n / active.length) * 100) : 0}%` }} aria-hidden="true" />
                 <span className="tabular-nums text-muted-foreground">{n}</span>
               </li>
             ))}
