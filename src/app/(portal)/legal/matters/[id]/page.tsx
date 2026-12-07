@@ -1,7 +1,8 @@
 import Link from "next/link";
+import { Lock } from "lucide-react";
 import { notFound } from "next/navigation";
 import { legalLog, level, requireLegal } from "@/lib/legal/access";
-import { getMatter, getMatterHistory, getMoney, getSettings, listArbitrators, listDeadlines, listDocuments, listFirms, listHolds, listLegalMembers, listLetters, listParties, listRecovery, type HistoryEntry } from "@/lib/legal/data";
+import { listRestrictedStubs, getMatter, getMatterHistory, getMoney, getSettings, listArbitrators, listDeadlines, listDocuments, listFirms, listHolds, listLegalMembers, listLetters, listParties, listRecovery, type HistoryEntry } from "@/lib/legal/data";
 import { money as fmtMoney, latestApproved, sumBase } from "@/lib/legal/finance";
 import { DEADLINE_KIND_LABEL, localDay } from "@/lib/legal/calendar";
 
@@ -83,9 +84,21 @@ export default async function MatterPage({ params, searchParams }: { params: Pro
   const access = await requireLegal(`/legal/matters/${id}`);
   const m = await getMatter(id);
   if (!m) {
-    // Not visible to this user (or no such matter): same answer either way, and recorded.
+    // Not visible to this user (or no such matter): recorded either way.
     await legalLog("access_denied", "legal_matters", /^[0-9a-f-]{36}$/i.test(id) ? id : null, null, `/legal/matters/${id}`);
-    notFound();
+    // A restricted case appears (masked) to whole-portfolio viewers: say why it does not open.
+    const stub = level(access, "matters.view") === "all" ? (await listRestrictedStubs()).find((s) => s.id === id) : undefined;
+    if (!stub) notFound();
+    return (
+      <div className="mx-auto max-w-xl space-y-3 rounded-lg border bg-card p-6 text-center">
+        <Lock className="mx-auto h-8 w-8 text-muted-foreground" aria-hidden="true" />
+        <h1 className="text-xl font-semibold">{stub.ref} is a restricted case</h1>
+        <p className="text-sm text-muted-foreground">
+          {MATTER_TYPE_LABEL[stub.matter_type] ?? stub.matter_type} · {stub.category} · {STAGE_LABEL[stub.stage]}. Only the person who created it, its legal officer, the people named on it and MyLegal owners can open it.
+        </p>
+        <p className="text-sm">If you need access, ask the person handling the case or a MyLegal owner to name you on it. Your attempt has been recorded.</p>
+      </div>
+    );
   }
   await legalLog("view", "legal_matters", m.id, m.ref, "Opened the matter");
   const supabase = createClient();
@@ -115,7 +128,11 @@ export default async function MatterPage({ params, searchParams }: { params: Pro
     settlementApprove: level(access, "settlement.approve") !== "none",
   };
   const open = m.stage !== "closed";
-  const canGrant = level(access, "matters.grant") === "all";
+  // Naming people on a case: Legal Managers on ordinary cases; on a restricted case, its creator or an owner.
+  const restrictedCase = m.confidentiality === "restricted";
+  const oversight = level(access, "restricted.cases") === "all";
+  const canGrant = restrictedCase ? m.created_by === access.userId || oversight : level(access, "matters.grant") === "all";
+  const canRestrict = m.created_by === access.userId || oversight;
   const canApprove = level(access, "matters.approve") !== "none";
   const today = new Date().toISOString().slice(0, 10);
   const due = open && reviewDue(m.last_reviewed, m.intake_date, settings.reviewMonths, today);
@@ -477,7 +494,9 @@ export default async function MatterPage({ params, searchParams }: { params: Pro
         {(canGrant || m.members.length > 0) && (
           <Card title={`Who else may see this matter · ${m.members.length}`}>
             <p className="mb-2 text-xs text-muted-foreground">
-              Besides the legal officer{m.confidentiality === "restricted" ? " and those holding restricted-matter access" : " and roles that see the whole portfolio"}, only the people listed here.
+              {restrictedCase
+                ? "Restricted case: besides the person who created it, the legal officer and MyLegal owners, only the people listed here can open it. The creator or an owner decides who is listed."
+                : "Besides the legal officer and roles that see the whole portfolio, only the people listed here."}
             </p>
             <ul className="mb-3 divide-y text-sm">
               {m.members.map((x) => (
@@ -571,7 +590,8 @@ export default async function MatterPage({ params, searchParams }: { params: Pro
           <MatterForm
             matterId={m.id}
             disabled={!canEdit}
-            canReassign={canGrant}
+            canReassign={level(access, "matters.grant") === "all"}
+            canRestrict={canRestrict}
             officers={members}
             categories={settings.categories}
             departments={settings.departments}

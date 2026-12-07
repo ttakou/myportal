@@ -369,7 +369,8 @@ export async function finishTask(id: string, matterId: string, outcome: "done" |
 
 export async function grantMatter(matterId: string, v: { profileId: string; permission: string; validUntil?: string; reason: string }): Promise<ActionResult> {
   const a = await member();
-  if (!a || level(a, "matters.grant") !== "all" || !isUuid(matterId) || !isUuid(v.profileId)) return NOT_ALLOWED;
+  // Who may name people is decided by the database (Legal Managers; creator or owner on a restricted case).
+  if (!a || !isUuid(matterId) || !isUuid(v.profileId)) return NOT_ALLOWED;
   const permission = oneOf(v.permission, ["view", "edit"] as const);
   if (!permission) return NOT_ALLOWED;
   if (!clean(v.reason)) return { ok: false, error: "Give the reason for this access." };
@@ -393,7 +394,7 @@ export async function grantMatter(matterId: string, v: { profileId: string; perm
 
 export async function revokeMatter(memberId: string, matterId: string): Promise<ActionResult> {
   const a = await member();
-  if (!a || level(a, "matters.grant") !== "all" || !isUuid(memberId)) return NOT_ALLOWED;
+  if (!a || !isUuid(memberId)) return NOT_ALLOWED;
   const supabase = createClient();
   const { data, error } = await supabase.from("legal_members").update({ revoked_at: new Date().toISOString(), revoked_by: a.userId }).eq("id", memberId).select("id");
   if (error || !data?.length) return dbError(error, "Not allowed.");

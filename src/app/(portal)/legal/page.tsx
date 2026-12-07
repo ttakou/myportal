@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { level, requireLegal } from "@/lib/legal/access";
-import { getSettings, listClaims, listDeadlines, listLetters, listMatters, listMyTasks } from "@/lib/legal/data";
+import { getSettings, listClaims, listDeadlines, listLetters, listMatters, listMyTasks, listRestrictedStubs } from "@/lib/legal/data";
 import { claimWaiting, letterWaiting, replyState } from "@/lib/legal/registers";
 import { daysBetween, isOverdue, localDay } from "@/lib/legal/calendar";
 import { reviewDue, STAGE_LABEL, OPEN_STAGES } from "@/lib/legal/workflow";
@@ -23,8 +23,9 @@ export default async function LegalOverview() {
     );
   }
   const seesMail = level(access, "correspondence.view") !== "none";
-  const [matters, settings, tasks, deadlines, claims, letters] = await Promise.all([
+  const [visibleMatters, stubs, settings, tasks, deadlines, claims, letters] = await Promise.all([
     listMatters(),
+    level(access, "matters.view") === "all" ? listRestrictedStubs() : Promise.resolve([]),
     getSettings(),
     listMyTasks(access.userId),
     listDeadlines({ fromIso: new Date(Date.now() - 400 * 864e5).toISOString(), toIso: new Date(Date.now() + 15 * 864e5).toISOString() }),
@@ -37,9 +38,11 @@ export default async function LegalOverview() {
   const upcoming = openDl.filter((d) => { const n = daysBetween(today, localDay(d.due_at, d.timezone)); return n >= 0 && n <= 14 && d.verified_by; });
   const overdueDl = openDl.filter((d) => isOverdue(d, today));
   const unverifiedSoon = openDl.filter((d) => !d.verified_by && daysBetween(today, localDay(d.due_at, d.timezone)) <= 14);
+  // Restricted cases the user may not open still count (masked: no title, parties or content).
+  const matters = [...visibleMatters, ...stubs];
   const active = matters.filter((m) => m.stage !== "closed");
   const high = active.filter((m) => m.risk_rating === "high" || m.risk_rating === "critical");
-  const overdueReview = active.filter((m) => reviewDue(m.last_reviewed, m.intake_date, settings.reviewMonths, today));
+  const overdueReview = active.filter((m) => !m.masked && reviewDue(m.last_reviewed, m.intake_date, settings.reviewMonths, today));
   const mine = active.filter((m) => m.officer_id === access.userId);
   const openClaims = claims.filter((c) => claimWaiting(c.status) || c.status === "responded");
   const claimsOverdue = openClaims.filter((c) => replyState(c.response_due, claimWaiting(c.status), today) === "overdue");
