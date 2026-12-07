@@ -58,11 +58,12 @@ export interface Matter {
   last_reviewed: string | null;
   closed_at: string | null;
   updated_at: string;
+  outcome: string | null;
   parties: string[];
 }
 
 const MATTER_COLUMNS =
-  "id, ref, title, matter_type, category, position, jurisdiction, court, external_ref, intake_date, department, officer_id, risk_rating, confidentiality, stage, summary, last_reviewed, closed_at, updated_at, officer:profiles!legal_matters_officer_id_fkey(full_name, email), legal_matter_parties(party:legal_parties(name))";
+  "id, ref, title, matter_type, category, position, jurisdiction, court, external_ref, intake_date, department, officer_id, risk_rating, confidentiality, stage, summary, last_reviewed, closed_at, updated_at, outcome, officer:profiles!legal_matters_officer_id_fkey(full_name, email), legal_matter_parties(party:legal_parties(name))";
 
 function toMatter(r: Row): Matter {
   return {
@@ -113,6 +114,9 @@ export interface Proceeding {
   notes: string | null;
   tribunal: string | null;
   seat: string | null;
+  institution: string | null;
+  rules: string | null;
+  language: string | null;
 }
 
 export interface ChronoEntry {
@@ -257,7 +261,7 @@ export async function getMatter(id: string): Promise<MatterDetail | null> {
   if (!data) return null;
   const [parties, proceedings, chronology, tasks, members, closures, links] = await Promise.all([
     supabase.from("legal_matter_parties").select("id, party_id, role, note, party:legal_parties(name, kind)").eq("matter_id", id),
-    supabase.from("legal_proceedings").select("id, parent_id, kind, court, jurisdiction, case_number, filed_date, our_role, status, notes, tribunal, seat").eq("matter_id", id).order("filed_date", { ascending: true, nullsFirst: false }),
+    supabase.from("legal_proceedings").select("id, parent_id, kind, court, jurisdiction, case_number, filed_date, our_role, status, notes, tribunal, seat, institution, rules, language").eq("matter_id", id).order("filed_date", { ascending: true, nullsFirst: false }),
     supabase
       .from("legal_chronology")
       .select("id, proceeding_id, entry_date, kind, title, body, privileged, created_by, created_at, author:profiles!legal_chronology_created_by_fkey(full_name, email)")
@@ -658,9 +662,11 @@ export interface AdviceRequest {
   assignee_id: string | null; assignee_name: string | null; acknowledged_at: string | null; target_date: string | null;
   delivered_at: string | null; closed_at: string | null; satisfaction: number | null; feedback: string | null;
   matter_id: string | null; created_at: string; updated_at: string;
+  counterparty: string | null; contract_type: string | null; contract_value: number | null; contract_currency: string | null;
+  clearance: string | null; clearance_conditions: string | null; cleared_at: string | null;
 }
 export interface AdviceMessage { id: string; kind: "question" | "reply" | "note"; body: string; author_id: string; author_name: string; created_at: string }
-export interface AdviceOpinion { id: string; version: number; body: string; status: "draft" | "approved"; prepared_by: string; prepared_by_name: string; approved_by_name: string | null; approved_at: string | null; created_at: string }
+export interface AdviceOpinion { id: string; version: number; body: string; status: "draft" | "approved"; clearance: string | null; conditions: string | null; prepared_by: string; prepared_by_name: string; approved_by_name: string | null; approved_at: string | null; created_at: string }
 
 const ADVICE_COLUMNS = "*, requester:profiles!legal_advice_requests_requester_id_fkey(full_name, email), assignee:profiles!legal_advice_requests_assignee_id_fkey(full_name, email)";
 const toAdvice = (r: Row): AdviceRequest => ({ ...(r as AdviceRequest), requester_name: personName(r.requester), assignee_name: r.assignee ? personName(r.assignee) : null });
@@ -680,7 +686,7 @@ export async function getAdvice(id: string): Promise<(AdviceRequest & { messages
     supabase.from("legal_advice_messages").select("id, kind, body, author_id, created_at, author:profiles!legal_advice_messages_author_id_fkey(full_name, email)").eq("request_id", id).order("created_at"),
     supabase
       .from("legal_advice_opinions")
-      .select("id, version, body, status, prepared_by, approved_at, created_at, p:profiles!legal_advice_opinions_prepared_by_fkey(full_name, email), a:profiles!legal_advice_opinions_approved_by_fkey(full_name, email)")
+      .select("id, version, body, status, clearance, conditions, prepared_by, approved_at, created_at, p:profiles!legal_advice_opinions_prepared_by_fkey(full_name, email), a:profiles!legal_advice_opinions_approved_by_fkey(full_name, email)")
       .eq("request_id", id)
       .order("version", { ascending: false }),
   ]);
@@ -708,7 +714,7 @@ export async function listPowers(): Promise<PowerOfAttorney[]> {
 
 export interface LegalFile { id: string; container: string; container_id: string; original_filename: string; size_bytes: number; sha256: string; shared: boolean; note: string | null; uploaded_by_name: string; uploaded_at: string }
 
-export async function listFiles(container: "advice" | "corporate" | "library", ids?: string[]): Promise<LegalFile[]> {
+export async function listFiles(container: "advice" | "corporate" | "library" | "claim" | "correspondence", ids?: string[]): Promise<LegalFile[]> {
   const supabase = createClient();
   let q = supabase
     .from("legal_files")
@@ -741,4 +747,152 @@ export async function listLibrary(): Promise<LibraryItem[]> {
   const supabase = createClient();
   const { data } = await supabase.from("legal_library_items").select("id, ref, kind, title, jurisdiction, source_ref, version_label, effective_date, status, supersedes_id, summary, tags, created_at").order("title").order("created_at", { ascending: false });
   return (data ?? []) as LibraryItem[];
+}
+
+// ---------------------------------------------------------------------------
+// Pre-litigation claims, correspondence, contract comments, arbitration,
+// recovery, knowledge
+// ---------------------------------------------------------------------------
+
+export interface Claim {
+  id: string; ref: string; direction: string; kind: string; title: string; counterparty: string; party_id: string | null; summary: string | null;
+  received_on: string; response_due: string | null; currency: string | null; amount_claimed: number | null; department: string | null;
+  officer_id: string; officer_name: string; risk_rating: Risk; confidentiality: Confidentiality; status: string; outcome: string | null;
+  closed_on: string | null; matter_id: string | null; matter_ref: string | null; created_by: string | null; created_at: string; updated_at: string;
+}
+export interface ClaimEvent { id: string; kind: string; event_date: string; body: string; currency: string | null; amount: number | null; created_by_name: string; created_at: string }
+
+const CLAIM_COLUMNS = "*, officer:profiles!legal_claims_officer_id_fkey(full_name, email), matter:legal_matters(ref)";
+const toClaim = (r: Row): Claim => ({ ...(r as Claim), amount_claimed: num(r.amount_claimed), officer_name: personName(r.officer), matter_ref: (one(r.matter)?.ref as string) ?? null });
+
+export async function listClaims(): Promise<Claim[]> {
+  const supabase = createClient();
+  const { data } = await supabase.from("legal_claims").select(CLAIM_COLUMNS).order("received_on", { ascending: false }).order("ref", { ascending: false }).limit(5000);
+  return ((data ?? []) as Row[]).map(toClaim);
+}
+
+export async function getClaim(id: string): Promise<(Claim & { events: ClaimEvent[] }) | null> {
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
+  const supabase = createClient();
+  const { data } = await supabase.from("legal_claims").select(CLAIM_COLUMNS).eq("id", id).maybeSingle();
+  if (!data) return null;
+  const { data: ev } = await supabase
+    .from("legal_claim_events")
+    .select("id, kind, event_date, body, currency, amount, created_at, author:profiles!legal_claim_events_created_by_fkey(full_name, email)")
+    .eq("claim_id", id)
+    .order("event_date", { ascending: false })
+    .order("created_at", { ascending: false });
+  return { ...toClaim(data as Row), events: ((ev ?? []) as Row[]).map((e) => ({ ...(e as ClaimEvent), amount: num(e.amount), created_by_name: personName(e.author) })) };
+}
+
+export interface Letter {
+  id: string; ref: string; direction: "incoming" | "outgoing"; channel: string; correspondent: string; subject: string; summary: string | null;
+  letter_date: string | null; logged_on: string; their_ref: string | null; response_due: string | null; responded_on: string | null;
+  reply_to_id: string | null; reply_to_ref: string | null; matter_id: string | null; matter_ref: string | null; claim_id: string | null; claim_ref: string | null;
+  handled_by: string | null; handled_by_name: string | null; proof_of_delivery: string | null; delivered_on: string | null;
+  confidentiality: Confidentiality; status: string; created_by: string | null; created_by_name: string; created_at: string;
+}
+
+const LETTER_COLUMNS =
+  "*, h:profiles!legal_correspondence_handled_by_fkey(full_name, email), c:profiles!legal_correspondence_created_by_fkey(full_name, email), matter:legal_matters(ref), claim:legal_claims(ref)";
+const toLetter = (r: Row): Letter => ({
+  ...(r as Letter),
+  handled_by_name: r.h ? personName(r.h) : null,
+  created_by_name: personName(r.c),
+  matter_ref: (one(r.matter)?.ref as string) ?? null,
+  claim_ref: (one(r.claim)?.ref as string) ?? null,
+  reply_to_ref: null,
+});
+
+/** The reference of the letters these ones answer (only those the user may see). */
+async function withReplyRefs(rows: Letter[]): Promise<Letter[]> {
+  const ids = [...new Set(rows.map((r) => r.reply_to_id).filter(Boolean))] as string[];
+  if (!ids.length) return rows;
+  const supabase = createClient();
+  const { data } = await supabase.from("legal_correspondence").select("id, ref").in("id", ids);
+  const refs = new Map(((data ?? []) as Row[]).map((d) => [String(d.id), String(d.ref)]));
+  return rows.map((r) => ({ ...r, reply_to_ref: r.reply_to_id ? refs.get(r.reply_to_id) ?? null : null }));
+}
+
+export async function listLetters(f: { matterId?: string; claimId?: string } = {}): Promise<Letter[]> {
+  const supabase = createClient();
+  let q = supabase.from("legal_correspondence").select(LETTER_COLUMNS).order("logged_on", { ascending: false }).order("ref", { ascending: false }).limit(5000);
+  if (f.matterId) q = q.eq("matter_id", f.matterId);
+  if (f.claimId) q = q.eq("claim_id", f.claimId);
+  const { data } = await q;
+  return withReplyRefs(((data ?? []) as Row[]).map(toLetter));
+}
+
+export async function getLetter(id: string): Promise<(Letter & { replies: Letter[] }) | null> {
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
+  const supabase = createClient();
+  const { data } = await supabase.from("legal_correspondence").select(LETTER_COLUMNS).eq("id", id).maybeSingle();
+  if (!data) return null;
+  const { data: rep } = await supabase.from("legal_correspondence").select(LETTER_COLUMNS).eq("reply_to_id", id).order("logged_on");
+  const [main] = await withReplyRefs([toLetter(data as Row)]);
+  return { ...main, replies: ((rep ?? []) as Row[]).map(toLetter) };
+}
+
+export interface ContractComment {
+  id: string; clause_ref: string; original_text: string | null; comment: string; proposed_text: string | null; severity: string;
+  status: string; resolution_note: string | null; author_name: string; created_at: string;
+}
+
+export async function listContractComments(requestId: string): Promise<ContractComment[]> {
+  const supabase = createClient();
+  const { data } = await supabase
+    .from("legal_contract_comments")
+    .select("id, clause_ref, original_text, comment, proposed_text, severity, status, resolution_note, created_at, a:profiles!legal_contract_comments_author_id_fkey(full_name, email)")
+    .eq("request_id", requestId)
+    .order("created_at");
+  return ((data ?? []) as Row[]).map((c) => ({ ...(c as ContractComment), author_name: personName(c.a) }));
+}
+
+export interface Arbitrator {
+  id: string; proceeding_id: string | null; name: string; role: string; appointed_by: string; nominated_on: string | null; confirmed_on: string | null;
+  nationality: string | null; contact: string | null; status: string; challenge_note: string | null; conflict_checked: boolean; conflict_note: string | null;
+  fee_arrangement: string | null; notes: string | null;
+}
+
+export async function listArbitrators(matterId: string): Promise<Arbitrator[]> {
+  const supabase = createClient();
+  const { data } = await supabase.from("legal_arbitrators").select("*").eq("matter_id", matterId).order("created_at");
+  return (data ?? []) as Arbitrator[];
+}
+
+export interface RecoveryAction {
+  id: string; matter_id: string; decision_id: string | null; obligation_id: string | null; action: string; action_date: string; agent: string | null;
+  status: string; currency: string | null; amount_recovered: number | null; cost_amount: number | null; note: string | null; created_by_name: string;
+}
+
+export async function listRecovery(matterId?: string): Promise<RecoveryAction[]> {
+  const supabase = createClient();
+  let q = supabase.from("legal_recovery_actions").select("*, a:profiles!legal_recovery_actions_created_by_fkey(full_name, email)").order("action_date", { ascending: false });
+  if (matterId) q = q.eq("matter_id", matterId);
+  const { data } = await q;
+  return ((data ?? []) as Row[]).map((r) => ({ ...(r as RecoveryAction), amount_recovered: num(r.amount_recovered), cost_amount: num(r.cost_amount), created_by_name: personName(r.a) }));
+}
+
+export interface Lesson {
+  id: string; ref: string; matter_id: string | null; matter_ref: string | null; claim_id: string | null; title: string; category: string | null; matter_type: string | null;
+  outcome: string | null; context: string | null; lesson: string; recommendation: string | null; tags: string[]; status: string;
+  author_id: string; author_name: string; published_by_name: string | null; published_at: string | null; created_at: string;
+}
+
+export async function listLessons(): Promise<Lesson[]> {
+  const supabase = createClient();
+  const { data } = await supabase
+    .from("legal_lessons")
+    .select("*, a:profiles!legal_lessons_author_id_fkey(full_name, email), p:profiles!legal_lessons_published_by_fkey(full_name, email), matter:legal_matters(ref)")
+    .order("created_at", { ascending: false })
+    .limit(2000);
+  return ((data ?? []) as Row[]).map((l) => ({ ...(l as Lesson), author_name: personName(l.a), published_by_name: l.p ? personName(l.p) : null, matter_ref: (one(l.matter)?.ref as string) ?? null }));
+}
+
+export interface OutcomeStat { category: string; matter_type: string; outcome: string; matters: number; avg_days: number | null }
+
+export async function outcomeStats(): Promise<OutcomeStat[]> {
+  const supabase = createClient();
+  const { data } = await supabase.rpc("legal_outcome_stats");
+  return ((data ?? []) as Row[]).map((r) => ({ category: String(r.category), matter_type: String(r.matter_type), outcome: String(r.outcome), matters: Number(r.matters), avg_days: num(r.avg_days) }));
 }

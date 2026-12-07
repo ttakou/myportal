@@ -1,13 +1,15 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { legalLog, level, requireLegal } from "@/lib/legal/access";
-import { getAdvice, listFiles, listLegalMembers } from "@/lib/legal/data";
+import { getAdvice, listContractComments, listFiles, listLegalMembers } from "@/lib/legal/data";
+import { money } from "@/lib/legal/finance";
+import { CLEARANCE_LABEL, CLEARANCE_TONE, COMMENT_STATUS_LABEL, SEVERITY_LABEL } from "@/lib/legal/registers";
 import { FileList } from "../../_components/file-list";
 import { FileUpload } from "../../_components/file-forms";
 import { createClient } from "@/lib/supabase/server";
 import { ADVICE_CATEGORY_LABEL, ADVICE_STATUS_LABEL, slaState, URGENCY_LABEL } from "@/lib/legal/advice";
 import { Card, ConfidentialityTag, fmtDate, fmtDateTime } from "../../_components/ui";
-import { LinkMatter, MessageForm, OpinionEditor, ReleaseButton, RequesterClose, TriagePanel } from "../../_components/advice-forms";
+import { CommentFollowUp, ContractCommentForm, LinkMatter, MessageForm, OpinionEditor, ReleaseButton, RequesterClose, TriagePanel } from "../../_components/advice-forms";
 
 /** ADV-01..03: one request. The requester sees questions, replies and the approved answer only. */
 export default async function AdviceRecord({ params }: { params: Promise<{ id: string }> }) {
@@ -24,7 +26,8 @@ export default async function AdviceRecord({ params }: { params: Promise<{ id: s
   const handler = !!isHandler;
   const requester = r.requester_id === access.userId;
   const canApprove = level(access, "advice.approve") !== "none";
-  const [members, files] = await Promise.all([handler ? listLegalMembers() : Promise.resolve([]), listFiles("advice", [r.id])]);
+  const contract = r.category === "contract_review";
+  const [members, files, comments] = await Promise.all([handler ? listLegalMembers() : Promise.resolve([]), listFiles("advice", [r.id]), contract ? listContractComments(r.id) : Promise.resolve([])]);
   const handlers = members.filter((m) => m.roles.some((x) => ["owner", "legal_manager", "legal_officer"].includes(x)));
   const today = new Date().toISOString().slice(0, 10);
   const open = !["delivered", "closed", "withdrawn"].includes(r.status);
@@ -48,7 +51,17 @@ export default async function AdviceRecord({ params }: { params: Promise<{ id: s
         </p>
         <p className="text-sm"><span className="text-muted-foreground">Needed:</span> {r.requested_outcome}</p>
         {r.details && <p className="whitespace-pre-wrap text-sm">{r.details}</p>}
-        {(r.contract_ref || r.contract_version) && <p className="text-sm text-muted-foreground">Contract {r.contract_ref ?? "—"} · version {r.contract_version ?? "—"}</p>}
+        {(r.contract_ref || r.contract_version || r.counterparty) && (
+          <p className="text-sm text-muted-foreground">
+            Contract {r.contract_ref ?? "—"} · version {r.contract_version ?? "—"}{r.counterparty ? ` · with ${r.counterparty}` : ""}{r.contract_type ? ` · ${r.contract_type}` : ""}{r.contract_value != null ? ` · ${money(Number(r.contract_value), r.contract_currency)}` : ""}
+          </p>
+        )}
+        {r.clearance && (
+          <p className={`rounded-md border px-3 py-2 text-sm font-semibold ${CLEARANCE_TONE[r.clearance]}`}>
+            {CLEARANCE_LABEL[r.clearance]}{r.cleared_at ? ` · ${fmtDate(r.cleared_at)}` : ""}
+            {r.clearance_conditions && <span className="block font-normal">Conditions: {r.clearance_conditions}</span>}
+          </p>
+        )}
         {r.matter_id && handler && <p className="text-sm"><Link href={`/legal/matters/${r.matter_id}`} className="underline">Linked matter</Link></p>}
       </header>
 
@@ -66,6 +79,35 @@ export default async function AdviceRecord({ params }: { params: Promise<{ id: s
               <p className="mt-2 text-xs text-muted-foreground">Version {o.version} · prepared by {o.prepared_by_name} · approved by {o.approved_by_name} on {fmtDateTime(o.approved_at!)}</p>
             </div>
           ))}
+        </Card>
+      )}
+
+      {contract && (handler || comments.length > 0) && (
+        <Card title={`Clause comments · ${comments.filter((c) => c.status === "open").length} open`}>
+          <ul className="mb-3 divide-y text-sm">
+            {comments.map((c) => (
+              <li key={c.id} className="py-2">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <p className="font-medium">
+                    {c.clause_ref}{" "}
+                    <span className={`rounded px-1.5 text-[11px] font-semibold ${c.severity === "must_change" ? "bg-red-100 text-red-900" : c.severity === "should_change" ? "bg-amber-100 text-amber-900" : "bg-slate-100 text-slate-700"}`}>{SEVERITY_LABEL[c.severity]}</span>
+                  </p>
+                  {handler || (requester && ["delivered", "closed"].includes(r.status)) ? (
+                    <CommentFollowUp id={r.id} commentId={c.id} status={c.status} canDelete={handler && open} />
+                  ) : (
+                    <span className="text-xs text-muted-foreground">{COMMENT_STATUS_LABEL[c.status]}</span>
+                  )}
+                </div>
+                {c.original_text && <p className="text-xs text-muted-foreground line-through">{c.original_text}</p>}
+                <p className="whitespace-pre-wrap">{c.comment}</p>
+                {c.proposed_text && <p className="whitespace-pre-wrap text-xs"><strong>Proposed:</strong> {c.proposed_text}</p>}
+                {c.resolution_note && <p className="text-xs text-muted-foreground">Follow-up: {c.resolution_note}</p>}
+              </li>
+            ))}
+            {comments.length === 0 && <li className="py-1.5 text-muted-foreground">No clause comment yet.</li>}
+          </ul>
+          {handler && open && <div className="rounded-md border p-3"><ContractCommentForm id={r.id} /></div>}
+          <p className="mt-2 text-xs text-muted-foreground">The requester sees the comments once the answer is released, and can then record what the other side accepted.</p>
         </Card>
       )}
 
@@ -97,7 +139,8 @@ export default async function AdviceRecord({ params }: { params: Promise<{ id: s
           {draft ? (
             <div className="space-y-2">
               <p className="text-xs text-muted-foreground">Draft v{draft.version} by {draft.prepared_by_name}, {fmtDateTime(draft.created_at)}</p>
-              <OpinionEditor id={r.id} draft={{ id: draft.id, body: draft.body }} />
+              <OpinionEditor id={r.id} contract={contract} draft={{ id: draft.id, body: draft.body, clearance: draft.clearance, conditions: draft.conditions }} />
+              {contract && draft.clearance && <p className="text-xs">Verdict in this draft: <strong>{CLEARANCE_LABEL[draft.clearance]}</strong>{draft.conditions ? ` — ${draft.conditions}` : ""}</p>}
               {canApprove && draft.prepared_by !== access.userId ? (
                 <ReleaseButton id={r.id} opinionId={draft.id} />
               ) : (
@@ -105,7 +148,7 @@ export default async function AdviceRecord({ params }: { params: Promise<{ id: s
               )}
             </div>
           ) : (
-            open && <OpinionEditor id={r.id} />
+            open && <OpinionEditor id={r.id} contract={contract} />
           )}
           {r.opinions.length > 0 && !open && !draft && <p className="text-xs text-muted-foreground">Answer released.</p>}
           <div className="mt-4"><LinkMatter id={r.id} /></div>

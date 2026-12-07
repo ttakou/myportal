@@ -4,7 +4,8 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { SearchSelect } from "@/components/ui/search-select";
-import { addMessage, linkMatter, releaseOpinion, requesterStep, revokePower, saveOpinion, savePower, submitRequest, triage } from "../advice-actions";
+import { addContractComment, addMessage, commentStatus, deleteContractComment, linkMatter, releaseOpinion, requesterStep, revokePower, saveOpinion, savePower, submitRequest, triage } from "../advice-actions";
+import { CLEARANCE_LABEL, COMMENT_STATUS_LABEL, SEVERITY_LABEL } from "@/lib/legal/registers";
 import { ADVICE_CATEGORY_LABEL, URGENCY_LABEL } from "@/lib/legal/advice";
 import { CONFIDENTIALITY_LABEL } from "@/lib/legal/workflow";
 
@@ -31,7 +32,7 @@ function useRun() {
 const Err = ({ e }: { e: string | null }) => (e ? <span role="alert" className="text-sm text-red-700">{e}</span> : null);
 
 export function NewRequestForm({ departments }: { departments: string[] }) {
-  const [v, setV] = useState<Record<string, string>>({ title: "", category: "contract_review", urgency: "normal", department: "", requested_outcome: "", details: "", contract_ref: "", contract_version: "" });
+  const [v, setV] = useState<Record<string, string>>({ title: "", category: "contract_review", urgency: "normal", department: "", requested_outcome: "", details: "", contract_ref: "", contract_version: "", counterparty: "", contract_type: "", contract_value: "", contract_currency: "XAF" });
   const { pending, msg, run, router } = useRun();
   const set = (k: string) => (e: { target: { value: string } }) => setV({ ...v, [k]: e.target.value });
   return (
@@ -47,6 +48,10 @@ export function NewRequestForm({ departments }: { departments: string[] }) {
           <>
             <label className={label}>Contract reference (SCM / GPP)<input value={v.contract_ref} onChange={set("contract_ref")} className={field} /></label>
             <label className={label}>Version reviewed<input value={v.contract_version} onChange={set("contract_version")} className={field} placeholder="e.g. v3 of 2 Dec 2026" /></label>
+            <label className={label}>Counterparty<input value={v.counterparty} onChange={set("counterparty")} className={field} /></label>
+            <label className={label}>Type of contract<input value={v.contract_type} onChange={set("contract_type")} className={field} placeholder="e.g. Services, supply, lease, NDA" /></label>
+            <label className={label}>Contract value<input inputMode="decimal" value={v.contract_value} onChange={set("contract_value")} className={field} /></label>
+            <label className={label}>Currency<input value={v.contract_currency} onChange={set("contract_currency")} className={field} /></label>
           </>
         )}
       </div>
@@ -127,14 +132,28 @@ export function MessageForm({ id, kinds }: { id: string; kinds: ("question" | "r
   );
 }
 
-export function OpinionEditor({ id, draft }: { id: string; draft?: { id: string; body: string } }) {
+export function OpinionEditor({ id, draft, contract }: { id: string; draft?: { id: string; body: string; clearance?: string | null; conditions?: string | null }; contract?: boolean }) {
   const [body, setBody] = useState(draft?.body ?? "");
+  const [clearance, setClearance] = useState(draft?.clearance ?? "");
+  const [conditions, setConditions] = useState(draft?.conditions ?? "");
   const { pending, msg, run } = useRun();
   return (
     <fieldset disabled={pending} className="space-y-2">
       <textarea rows={8} value={body} onChange={(e) => setBody(e.target.value)} className={field} placeholder="The answer the requester will receive once approved. Keep internal reasoning in internal notes." />
+      {contract && (
+        <div className="grid gap-2 md:grid-cols-3">
+          <label className={label}>
+            Clearance verdict (required to release)
+            <select value={clearance} onChange={(e) => setClearance(e.target.value)} className={field}>
+              <option value="">Choose…</option>
+              {Object.entries(CLEARANCE_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+            </select>
+          </label>
+          {clearance === "cleared_with_conditions" && <label className={`${label} md:col-span-2`}>Conditions to sign<input value={conditions} onChange={(e) => setConditions(e.target.value)} className={field} placeholder="e.g. Liability cap added; termination notice reduced to 30 days" /></label>}
+        </div>
+      )}
       <div className="flex items-center gap-3">
-        <Button type="button" size="sm" variant="outline" onClick={() => run(() => saveOpinion(id, body, draft?.id), () => !draft && setBody(""))}>{draft ? "Save draft" : "Save draft for approval"}</Button>
+        <Button type="button" size="sm" variant="outline" onClick={() => run(() => saveOpinion(id, body, draft?.id, { clearance, conditions }), () => !draft && (setBody(""), setClearance(""), setConditions("")))}>{draft ? "Save draft" : "Save draft for approval"}</Button>
         <Err e={msg} />
       </div>
     </fieldset>
@@ -217,6 +236,54 @@ export function RevokePower({ id }: { id: string }) {
   return (
     <span className="inline-flex items-center gap-1">
       <button type="button" disabled={pending} className="text-xs text-red-800 underline" onClick={() => { const r = window.prompt("Revoke this power of attorney — reason (recorded):"); if (r) run(() => revokePower(id, r)); }}>Revoke</button>
+      <Err e={msg} />
+    </span>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Contract review: clause comments
+// ---------------------------------------------------------------------------
+export function ContractCommentForm({ id }: { id: string }) {
+  const blank = { clause_ref: "", severity: "should_change", original_text: "", comment: "", proposed_text: "" };
+  const [v, setV] = useState<Record<string, string>>(blank);
+  const { pending, msg, run } = useRun();
+  const set = (k: string) => (e: { target: { value: string } }) => setV({ ...v, [k]: e.target.value });
+  return (
+    <fieldset disabled={pending} className="space-y-2">
+      <div className="grid gap-2 md:grid-cols-4">
+        <label className={label}>Clause<input value={v.clause_ref} onChange={set("clause_ref")} className={field} placeholder="e.g. Art. 12 — Liability" /></label>
+        <label className={label}>Severity<select value={v.severity} onChange={set("severity")} className={field}>{Object.entries(SEVERITY_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
+        <label className={`${label} md:col-span-2`}>Current wording (optional)<input value={v.original_text} onChange={set("original_text")} className={field} /></label>
+        <label className={`${label} md:col-span-2`}>Comment<textarea rows={2} value={v.comment} onChange={set("comment")} className={field} /></label>
+        <label className={`${label} md:col-span-2`}>Proposed wording (optional)<textarea rows={2} value={v.proposed_text} onChange={set("proposed_text")} className={field} /></label>
+      </div>
+      <div className="flex items-center gap-3">
+        <Button type="button" size="sm" variant="outline" onClick={() => run(() => addContractComment(id, v), () => setV(blank))}>Add comment</Button>
+        <Err e={msg} />
+      </div>
+    </fieldset>
+  );
+}
+
+export function CommentFollowUp({ id, commentId, status, canDelete }: { id: string; commentId: string; status: string; canDelete: boolean }) {
+  const { pending, msg, run } = useRun();
+  return (
+    <span className="inline-flex flex-wrap items-center gap-2 text-xs">
+      <select
+        aria-label="Follow-up"
+        disabled={pending}
+        value={status}
+        onChange={(e) => {
+          const st = e.target.value;
+          const note = st === "open" ? "" : window.prompt("Note (optional):") ?? "";
+          run(() => commentStatus(id, commentId, st, note));
+        }}
+        className="rounded border px-1 py-0.5"
+      >
+        {Object.entries(COMMENT_STATUS_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+      </select>
+      {canDelete && <button type="button" disabled={pending} className="text-muted-foreground underline" onClick={() => confirm("Remove this comment?") && run(() => deleteContractComment(id, commentId))}>Remove</button>}
       <Err e={msg} />
     </span>
   );

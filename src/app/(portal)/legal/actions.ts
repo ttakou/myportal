@@ -165,12 +165,13 @@ export async function moveStage(id: string, stage: string, reason: string): Prom
   return { ok: true };
 }
 
-export async function closeMatter(id: string, checklist: Record<string, boolean>, reason: string): Promise<ActionResult> {
+export async function closeMatter(id: string, checklist: Record<string, boolean>, reason: string, outcome: string): Promise<ActionResult> {
   if (!(await member()) || !isUuid(id)) return NOT_ALLOWED;
   if (!clean(reason)) return { ok: false, error: "Give the closure reason." };
+  if (!oneOf(outcome, ["won", "lost", "partial", "settled", "withdrawn", "dismissed", "other"])) return { ok: false, error: "Record the outcome of the case." };
   const list = Object.fromEntries(CLOSURE_ITEMS.map((i) => [i.key, checklist?.[i.key] === true]));
   const supabase = createClient();
-  const { error } = await supabase.rpc("legal_close_matter", { p_matter: id, p_checklist: list, p_reason: clean(reason) });
+  const { error } = await supabase.rpc("legal_close_matter", { p_matter: id, p_checklist: list, p_reason: clean(reason), p_outcome: outcome });
   if (error) return { ok: false, error: error.message };
   refresh(id);
   return { ok: true };
@@ -241,6 +242,9 @@ export interface ProceedingInput {
   notes?: string;
   tribunal?: string;
   seat?: string;
+  institution?: string;
+  rules?: string;
+  language?: string;
 }
 
 export async function addProceeding(matterId: string, v: ProceedingInput): Promise<ActionResult> {
@@ -262,6 +266,9 @@ export async function addProceeding(matterId: string, v: ProceedingInput): Promi
     notes: clean(v.notes, 2000) || null,
     tribunal: clean(v.tribunal, 300) || null,
     seat: clean(v.seat, 120) || null,
+    institution: kind === "arbitration" ? clean(v.institution, 200) || null : null,
+    rules: kind === "arbitration" ? clean(v.rules, 200) || null : null,
+    language: kind === "arbitration" ? clean(v.language, 60) || null : null,
   });
   if (error) return error.code === "23505" ? { ok: false, error: "This court reference is already registered for that court." } : dbError(error, "Not allowed on this matter.");
   refresh(matterId);

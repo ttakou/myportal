@@ -32,6 +32,10 @@ export type LegalCap =
   | "corporate.manage"
   | "library.view"
   | "library.manage"
+  | "correspondence.view"
+  | "correspondence.manage"
+  | "knowledge.view"
+  | "knowledge.manage"
   | "reports.view"
   | "reports.export"
   | "access.manage"
@@ -57,6 +61,10 @@ export const LEGAL_CAPS: { cap: LegalCap; label: string }[] = [
   { cap: "corporate.manage", label: "Manage corporate records" },
   { cap: "library.view", label: "See reference library" },
   { cap: "library.manage", label: "Manage reference library" },
+  { cap: "correspondence.view", label: "See legal mail register (Assigned = own / handled)" },
+  { cap: "correspondence.manage", label: "Register and update legal mail" },
+  { cap: "knowledge.view", label: "See lessons learned & outcome statistics" },
+  { cap: "knowledge.manage", label: "Publish / archive lessons learned" },
   { cap: "reports.view", label: "Dashboards (All = organisation totals)" },
   { cap: "reports.export", label: "Export" },
   { cap: "access.manage", label: "Manage access list" },
