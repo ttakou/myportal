@@ -91,6 +91,7 @@ export function MatterForm({
   courts,
   disabled,
   canReassign,
+  canRestrict = true,
 }: {
   matterId?: string;
   initial: MatterInput;
@@ -100,6 +101,8 @@ export function MatterForm({
   courts: string[];
   disabled?: boolean;
   canReassign: boolean;
+  /** Only the case's creator or a MyLegal owner may mark it restricted or lift the restriction. */
+  canRestrict?: boolean;
 }) {
   const [v, setV] = useState<MatterInput>(initial);
   const [dups, setDups] = useState<{ id: string; ref: string; title: string }[] | null>(null);
@@ -149,7 +152,15 @@ export function MatterForm({
           />
         </label>
         <label className={label}>Risk rating<Select value={v.riskRating} onChange={set("riskRating")} options={RISK_LABEL} /></label>
-        <label className={label}>Confidentiality<Select value={v.confidentiality} onChange={set("confidentiality")} options={CONFIDENTIALITY_LABEL} /></label>
+        <label className={label}>
+          Confidentiality
+          <Select
+            value={v.confidentiality}
+            onChange={set("confidentiality")}
+            options={canRestrict || initial.confidentiality === "restricted" ? (canRestrict ? CONFIDENTIALITY_LABEL : { restricted: CONFIDENTIALITY_LABEL.restricted }) : Object.fromEntries(Object.entries(CONFIDENTIALITY_LABEL).filter(([k]) => k !== "restricted"))}
+          />
+          {v.confidentiality === "restricted" && <span className="font-normal">Only the creator, the officer, the people named on the case and MyLegal owners can open it.</span>}
+        </label>
         {!matterId && (
           <>
             <label className={label}>Main counterparty (optional)<input value={v.partyName ?? ""} onChange={(e) => set("partyName")(e.target.value)} className={field} /></label>

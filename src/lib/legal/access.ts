@@ -18,6 +18,7 @@ export type LegalCap =
   | "matters.approve"
   | "matters.restricted"
   | "matters.grant"
+  | "restricted.cases"
   | "finance.view"
   | "finance.approve"
   | "exposure.approve"
@@ -45,7 +46,8 @@ export const LEGAL_CAPS: { cap: LegalCap; label: string }[] = [
   { cap: "matters.view", label: "See matters" },
   { cap: "matters.edit", label: "Register / work on matters" },
   { cap: "matters.approve", label: "Approve closure exceptions / reopen" },
-  { cap: "matters.restricted", label: "See restricted matters" },
+  { cap: "matters.restricted", label: "See restricted claims, letters & requests" },
+  { cap: "restricted.cases", label: "Open every restricted case (oversight)" },
   { cap: "matters.grant", label: "Grant access to a matter" },
   { cap: "finance.view", label: "See exposure, costs & settlements" },
   { cap: "exposure.approve", label: "Approve exposure assessments (Legal)" },

@@ -2,7 +2,8 @@ import Link from "next/link";
 import { Download, Plus } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
 import { level, requireLegal } from "@/lib/legal/access";
-import { getSettings, listMatters } from "@/lib/legal/data";
+import { getSettings, listMatters, listRestrictedStubs } from "@/lib/legal/data";
+import { Lock } from "lucide-react";
 import { filterMatters, MATTER_TYPE_LABEL, RISK_LABEL, STAGE_LABEL, STAGES } from "@/lib/legal/workflow";
 import { ConfidentialityTag, fmtDate, RiskBadge, StagePill } from "../_components/ui";
 
@@ -13,7 +14,9 @@ const field = "h-9 rounded-md border bg-background px-2 text-sm";
 export default async function LegalRegister({ searchParams }: { searchParams: SP }) {
   const sp = await searchParams;
   const access = await requireLegal("/legal/matters");
-  const [all, settings] = await Promise.all([listMatters(), getSettings()]);
+  const [visible, stubs, settings] = await Promise.all([listMatters(), level(access, "matters.view") === "all" ? listRestrictedStubs() : Promise.resolve([]), getSettings()]);
+  // Restricted cases the user may not open still appear, masked, for whole-portfolio viewers.
+  const all = [...visible, ...stubs].sort((a, b) => b.intake_date.localeCompare(a.intake_date) || b.ref.localeCompare(a.ref));
   const list = filterMatters(all, sp, access.userId);
   const canCreate = level(access, "matters.edit") !== "none";
   const canExport = level(access, "reports.export") !== "none";
@@ -87,7 +90,12 @@ export default async function LegalRegister({ searchParams }: { searchParams: SP
               <tr key={m.id} className="relative cursor-pointer align-top hover:bg-muted/50">
                 <td className="whitespace-nowrap px-3 py-2 font-semibold"><Link href={`/legal/matters/${m.id}`} className="hover:underline">{m.ref}</Link></td>
                 <td className="px-3 py-2">
-                  <Link href={`/legal/matters/${m.id}`} className="font-medium hover:underline after:absolute after:inset-0 after:content-['']">{m.title}</Link> <ConfidentialityTag value={m.confidentiality} />
+                  {m.masked ? (
+                    <Link href={`/legal/matters/${m.id}`} className="inline-flex items-center gap-1.5 font-medium italic text-muted-foreground after:absolute after:inset-0 after:content-['']"><Lock className="h-3.5 w-3.5" aria-hidden="true" />Restricted case — access by permission only</Link>
+                  ) : (
+                    <Link href={`/legal/matters/${m.id}`} className="font-medium hover:underline after:absolute after:inset-0 after:content-['']">{m.title}</Link>
+                  )}{" "}
+                  <ConfidentialityTag value={m.confidentiality} />
                   <span className="block text-xs text-muted-foreground">{MATTER_TYPE_LABEL[m.matter_type]} · {m.category}</span>
                 </td>
                 <td className="px-3 py-2 text-xs">{m.parties.join(", ") || "—"}</td>

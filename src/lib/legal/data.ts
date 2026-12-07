@@ -64,11 +64,14 @@ export interface Matter {
   closed_at: string | null;
   updated_at: string;
   outcome: string | null;
+  created_by: string | null;
+  /** A restricted case the user may not open: reference, category, stage and risk only. */
+  masked?: boolean;
   parties: string[];
 }
 
 const MATTER_COLUMNS =
-  "id, ref, title, matter_type, category, position, jurisdiction, court, external_ref, intake_date, department, officer_id, risk_rating, confidentiality, stage, summary, last_reviewed, closed_at, updated_at, outcome, officer:profiles!legal_matters_officer_id_fkey(full_name, email), legal_matter_parties(party:legal_parties(name))";
+  "id, ref, title, matter_type, category, position, jurisdiction, court, external_ref, intake_date, department, officer_id, risk_rating, confidentiality, stage, summary, last_reviewed, closed_at, updated_at, outcome, created_by, officer:profiles!legal_matters_officer_id_fkey(full_name, email), legal_matter_parties(party:legal_parties(name))";
 
 function toMatter(r: Row): Matter {
   return {
@@ -82,6 +85,38 @@ export async function listMatters(): Promise<Matter[]> {
   const supabase = createClient();
   const { data } = await supabase.from("legal_matters").select(MATTER_COLUMNS).order("intake_date", { ascending: false }).order("ref", { ascending: false }).limit(5000);
   return ((data ?? []) as Row[]).map(toMatter);
+}
+
+/** Restricted cases the user may not open, as masked lines (whole-portfolio viewers only). */
+export async function listRestrictedStubs(): Promise<Matter[]> {
+  const supabase = createClient();
+  const { data } = await supabase.rpc("legal_restricted_cases");
+  return ((data ?? []) as Row[]).map((r) => ({
+    id: String(r.id),
+    ref: String(r.ref),
+    title: "Restricted case",
+    matter_type: String(r.matter_type),
+    category: String(r.category),
+    position: "other",
+    jurisdiction: null,
+    court: null,
+    external_ref: null,
+    intake_date: String(r.intake_date),
+    department: (r.department as string | null) ?? null,
+    officer_id: "",
+    officer_name: "—",
+    risk_rating: r.risk_rating as Risk,
+    confidentiality: "restricted",
+    stage: r.stage as Stage,
+    summary: null,
+    last_reviewed: null,
+    closed_at: (r.closed_at as string | null) ?? null,
+    updated_at: String(r.updated_at),
+    outcome: (r.outcome as string | null) ?? null,
+    created_by: null,
+    masked: true,
+    parties: [],
+  }));
 }
 
 export interface Party {
