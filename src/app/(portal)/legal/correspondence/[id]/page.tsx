@@ -28,7 +28,6 @@ export default async function LetterRecord({ params }: { params: Promise<{ id: s
 
   return (
     <div className="space-y-4">
-      <Link href="/legal/correspondence" className="text-sm text-muted-foreground hover:underline">← Correspondence</Link>
       <header className="space-y-2 rounded-lg border bg-card p-4">
         <p className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
           <span className="font-semibold text-foreground">{l.ref}</span> · {l.direction === "incoming" ? "Incoming" : "Outgoing"} · {CHANNEL_LABEL[l.channel]} <ConfidentialityTag value={l.confidentiality} />

@@ -65,9 +65,9 @@ export default async function AdviceList({ searchParams }: { searchParams: SP })
         {list.map((r) => {
           const s = slaState(r, today);
           return (
-            <li key={r.id} className="flex flex-wrap items-start justify-between gap-2 p-3 text-sm">
+            <li key={r.id} className="relative flex cursor-pointer flex-wrap items-start justify-between gap-2 p-3 text-sm hover:bg-muted/50">
               <div className="min-w-0">
-                <Link href={`/legal/advice/${r.id}`} className="font-medium hover:underline">{r.ref} · {r.title}</Link>
+                <Link href={`/legal/advice/${r.id}`} className="font-medium hover:underline after:absolute after:inset-0 after:content-['']">{r.ref} · {r.title}</Link>
                 <p className="text-xs text-muted-foreground">
                   {ADVICE_CATEGORY_LABEL[r.category]} · {URGENCY_LABEL[r.urgency]} · by {r.requester_name}{r.department ? ` (${r.department})` : ""} · {r.assignee_name ? `handled by ${r.assignee_name}` : "not yet assigned"} · submitted {fmtDate(r.created_at)}
                 </p>

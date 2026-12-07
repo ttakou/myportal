@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import type { ActionResult } from "@/types/actions";
 import { getLegalAccess, legalLog, level, type LegalAccess, type LegalCap, type LegalLevel } from "@/lib/legal/access";
-import { possibleDuplicates, CLOSURE_ITEMS, MANUAL_CHRONO_KINDS, OPEN_STAGES } from "@/lib/legal/workflow";
+import { possibleDuplicates, CLOSURE_ITEMS, MANUAL_CHRONO_KINDS, MATTER_TYPE_LABEL, normaliseLifecycles, OPEN_STAGES } from "@/lib/legal/workflow";
 import { listMatters } from "@/lib/legal/data";
 import { DEFAULT_TZ, parseReminderDays, toInstant } from "@/lib/legal/calendar";
 
@@ -526,11 +526,45 @@ export async function saveSettings(v: { categories: string[]; courts: string[]; 
   return { ok: true };
 }
 
+/** Which stages each kind of case goes through, and what they are called. */
+export async function saveLifecycles(input: unknown): Promise<ActionResult> {
+  const a = await manager();
+  if (!a) return NOT_ALLOWED;
+  const cfg = normaliseLifecycles(input, Object.keys(MATTER_TYPE_LABEL));
+  if (!cfg) return { ok: false, error: "Nothing to save." };
+  const tenant = await tenantId();
+  const supabase = createClient();
+  const { data, error } = await supabase.from("legal_settings").update({ lifecycles: cfg }).eq("tenant_id", tenant).select("tenant_id");
+  if (error || !data?.length) return { ok: false, error: "Could not save." };
+  refresh();
+  return { ok: true };
+}
+
+const RECIPIENT_KINDS = ["officer", "counsel", "manager"];
+
+/** Who is reminded N days before a deadline (the deadline's owner always is). */
+export async function saveReminderRecipients(input: Record<string, string[]>): Promise<ActionResult> {
+  const a = await manager();
+  if (!a) return NOT_ALLOWED;
+  const out: Record<string, string[]> = {};
+  for (const [k, v] of Object.entries(input ?? {})) {
+    const d = Number(k);
+    if (!Number.isInteger(d) || d < 0 || d > 365) continue;
+    out[String(d)] = RECIPIENT_KINDS.filter((r) => Array.isArray(v) && v.includes(r));
+  }
+  const tenant = await tenantId();
+  const supabase = createClient();
+  const { data, error } = await supabase.from("legal_settings").update({ reminder_recipients: out }).eq("tenant_id", tenant).select("tenant_id");
+  if (error || !data?.length) return { ok: false, error: "Could not save." };
+  refresh();
+  return { ok: true };
+}
+
 // ---------------------------------------------------------------------------
 // Court calendar (CAL-01..03)
 // ---------------------------------------------------------------------------
 
-const DEADLINE_KINDS = ["hearing", "filing", "appeal", "court_order", "limitation", "meeting", "other"] as const;
+const DEADLINE_KINDS = ["hearing", "filing", "appeal", "court_order", "limitation", "meeting", "evidence", "expert", "negotiation", "enforcement", "other"] as const;
 
 export interface DeadlineInput {
   kind: string;

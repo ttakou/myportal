@@ -11,7 +11,11 @@ export const DEADLINE_KIND_LABEL: Record<string, string> = {
   appeal: "Appeal deadline",
   court_order: "Court-imposed deadline",
   limitation: "Limitation date",
-  meeting: "Meeting",
+  meeting: "Meeting with lawyers",
+  evidence: "Evidence submission",
+  expert: "Expert examination",
+  negotiation: "Settlement negotiation",
+  enforcement: "Enforcement deadline",
   other: "Other deadline",
 };
 

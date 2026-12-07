@@ -4,19 +4,68 @@
  * the checklist or a Legal Manager's exception, reopening needs authority).
  */
 
-export type Stage = "intake" | "assessment" | "preparation" | "proceedings" | "decision" | "appeal" | "enforcement" | "closed";
-export const STAGES: Stage[] = ["intake", "assessment", "preparation", "proceedings", "decision", "appeal", "enforcement", "closed"];
+export type Stage = "intake" | "assessment" | "counsel" | "preparation" | "proceedings" | "decision" | "appeal" | "enforcement" | "closed";
+export const STAGES: Stage[] = ["intake", "assessment", "counsel", "preparation", "proceedings", "decision", "appeal", "enforcement", "closed"];
 export const OPEN_STAGES = STAGES.filter((s) => s !== "closed") as Exclude<Stage, "closed">[];
 export const STAGE_LABEL: Record<Stage, string> = {
-  intake: "Intake",
-  assessment: "Assessment",
+  intake: "Registration",
+  assessment: "Legal assessment",
+  counsel: "Counsel appointment",
   preparation: "Preparation",
-  proceedings: "Proceedings",
-  decision: "Decision",
+  proceedings: "Court proceedings",
+  decision: "Decision / settlement",
   appeal: "Appeal",
-  enforcement: "Enforcement",
-  closed: "Closed",
+  enforcement: "Final resolution",
+  closed: "Closed & archived",
 };
+/** What each stage covers (shown on the lifecycle). */
+export const STAGE_HINT: Record<Stage, string> = {
+  intake: "Case file created, parties identified, responsibility assigned",
+  assessment: "Legal grounds, exposure and strategy",
+  counsel: "Internal officer and external lawyer",
+  preparation: "Documents, evidence and submissions",
+  proceedings: "Hearings, adjournments and procedural deadlines",
+  decision: "Judgment or settlement, money and obligations",
+  appeal: "Appeal proceedings and new deadlines",
+  enforcement: "Enforcement, payment, recovery",
+  closed: "Archived with outcome and lessons learned",
+};
+
+/** Lifecycle per kind of case (configured in MyLegal settings). */
+export interface LifecycleConfig { stages: string[]; labels: Record<string, string> }
+export type Lifecycles = Record<string, LifecycleConfig>;
+export const DEFAULT_LIFECYCLE: string[] = OPEN_STAGES;
+
+/** The open stages of a kind of case, in canonical order, with their display names. */
+export function lifecycleOf(cfg: Lifecycles | null | undefined, type: string): { stage: Exclude<Stage, "closed">; label: string }[] {
+  const c = cfg?.[type];
+  const chosen = new Set(c?.stages?.length ? c.stages : DEFAULT_LIFECYCLE);
+  return OPEN_STAGES.filter((s) => chosen.has(s)).map((s) => ({ stage: s, label: c?.labels?.[s]?.trim() || STAGE_LABEL[s] }));
+}
+
+export function stageLabel(cfg: Lifecycles | null | undefined, type: string, stage: Stage): string {
+  if (stage === "closed") return STAGE_LABEL.closed;
+  return cfg?.[type]?.labels?.[stage]?.trim() || STAGE_LABEL[stage];
+}
+
+/** Clean a lifecycle configuration coming from the settings form. */
+export function normaliseLifecycles(input: unknown, types: string[]): Lifecycles | null {
+  if (!input || typeof input !== "object") return null;
+  const out: Lifecycles = {};
+  for (const t of types) {
+    const raw = (input as Record<string, { stages?: unknown; labels?: unknown }>)[t];
+    const stages = Array.isArray(raw?.stages) ? OPEN_STAGES.filter((s) => (raw!.stages as unknown[]).includes(s)) : [...OPEN_STAGES];
+    if (!stages.includes("intake")) stages.unshift("intake");
+    const labels: Record<string, string> = {};
+    if (raw?.labels && typeof raw.labels === "object") {
+      for (const [k, v] of Object.entries(raw.labels as Record<string, unknown>)) {
+        if ((OPEN_STAGES as string[]).includes(k) && typeof v === "string" && v.trim() && v.trim() !== STAGE_LABEL[k as Stage]) labels[k] = v.trim().slice(0, 60);
+      }
+    }
+    out[t] = { stages, labels };
+  }
+  return out;
+}
 
 export const MATTER_TYPE_LABEL: Record<string, string> = {
   pre_litigation: "Pre-litigation dispute",

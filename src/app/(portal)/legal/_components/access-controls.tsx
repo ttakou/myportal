@@ -4,7 +4,8 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { SearchSelect } from "@/components/ui/search-select";
-import { grantAccess, revokeAccess, saveSettings, setRoleMfa, setRolePermission, updateAccess } from "../actions";
+import { grantAccess, revokeAccess, saveLifecycles, saveReminderRecipients, saveSettings, setRoleMfa, setRolePermission, updateAccess } from "../actions";
+import { MATTER_TYPE_LABEL, OPEN_STAGES, STAGE_HINT, STAGE_LABEL, type Lifecycles } from "@/lib/legal/workflow";
 import type { LegalCap, LegalLevel } from "@/lib/legal/access";
 
 const field = "w-full rounded-md border bg-background px-2 py-1.5 text-sm";
@@ -261,5 +262,145 @@ export function MfaToggle({ roleKey, value, locked }: { roleKey: string; value: 
       />
       MFA
     </label>
+  );
+}
+
+/** Lifecycle per kind of case: tick the stages that apply, rename them if needed. */
+export function LifecycleEditor({ initial }: { initial: Lifecycles }) {
+  const router = useRouter();
+  const types = Object.keys(MATTER_TYPE_LABEL);
+  const [cfg, setCfg] = useState<Lifecycles>(() =>
+    Object.fromEntries(types.map((t) => [t, { stages: initial[t]?.stages?.length ? initial[t].stages : [...OPEN_STAGES], labels: { ...(initial[t]?.labels ?? {}) } }])),
+  );
+  const [msg, setMsg] = useState<string | null>(null);
+  const [pending, start] = useTransition();
+  const toggle = (t: string, s: string) =>
+    setCfg((c) => ({ ...c, [t]: { ...c[t], stages: c[t].stages.includes(s) ? c[t].stages.filter((x) => x !== s) : [...c[t].stages, s] } }));
+  const rename = (t: string, s: string, v: string) => setCfg((c) => ({ ...c, [t]: { ...c[t], labels: { ...c[t].labels, [s]: v } } }));
+  return (
+    <div className="space-y-3">
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[760px] text-xs">
+          <thead className="text-left text-muted-foreground">
+            <tr>
+              <th scope="col" className="py-1.5 font-medium">Stage</th>
+              {types.map((t) => <th key={t} scope="col" className="py-1.5 font-medium">{MATTER_TYPE_LABEL[t]}</th>)}
+            </tr>
+          </thead>
+          <tbody className="divide-y">
+            {OPEN_STAGES.map((s) => (
+              <tr key={s} className="align-top">
+                <th scope="row" className="py-1.5 pr-2 text-left font-medium">
+                  {STAGE_LABEL[s]}
+                  <span className="block font-normal text-muted-foreground">{STAGE_HINT[s]}</span>
+                </th>
+                {types.map((t) => {
+                  const on = cfg[t].stages.includes(s);
+                  return (
+                    <td key={t} className="py-1.5 pr-2">
+                      <label className="flex items-center gap-1.5">
+                        <input type="checkbox" checked={on} disabled={s === "intake"} onChange={() => toggle(t, s)} aria-label={`${MATTER_TYPE_LABEL[t]}: ${STAGE_LABEL[s]}`} />
+                        {on ? "used" : "skipped"}
+                      </label>
+                      {on && (
+                        <input
+                          value={cfg[t].labels[s] ?? ""}
+                          onChange={(e) => rename(t, s, e.target.value)}
+                          placeholder={STAGE_LABEL[s]}
+                          aria-label={`Name of ${STAGE_LABEL[s]} for ${MATTER_TYPE_LABEL[t]}`}
+                          className="mt-1 w-full rounded border bg-background px-1.5 py-0.5"
+                        />
+                      )}
+                    </td>
+                  );
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <div className="flex items-center gap-3">
+        <Button
+          type="button"
+          size="sm"
+          disabled={pending}
+          onClick={() =>
+            start(async () => {
+              const r = await saveLifecycles(cfg);
+              setMsg(r.ok ? "Saved." : r.error ?? "Could not save.");
+              if (r.ok) router.refresh();
+            })
+          }
+        >
+          Save lifecycles
+        </Button>
+        {msg && <span className="text-sm text-muted-foreground">{msg}</span>}
+      </div>
+      <p className="text-xs text-muted-foreground">Registration is always the first stage and closing is its own step. A case can only be moved to a stage of its lifecycle; cases already in a stage you remove stay there until moved.</p>
+    </div>
+  );
+}
+
+const RECIPIENTS: { key: string; label: string }[] = [
+  { key: "officer", label: "Legal officer" },
+  { key: "counsel", label: "External counsel on the case" },
+  { key: "manager", label: "Legal Managers" },
+];
+
+/** Who is reminded how many days before a court date or deadline. */
+export function ReminderMatrix({ days, initial }: { days: number[]; initial: Record<string, string[]> }) {
+  const router = useRouter();
+  const rows = [...new Set([...days, 0])].sort((a, b) => b - a);
+  const [m, setM] = useState<Record<string, string[]>>(() => Object.fromEntries(rows.map((d) => [String(d), initial[String(d)] ?? ["officer"]])));
+  const [msg, setMsg] = useState<string | null>(null);
+  const [pending, start] = useTransition();
+  const flip = (d: number, k: string) => setM((x) => ({ ...x, [String(d)]: x[String(d)].includes(k) ? x[String(d)].filter((y) => y !== k) : [...x[String(d)], k] }));
+  return (
+    <div className="space-y-3">
+      <table className="w-full max-w-2xl text-sm">
+        <thead className="text-left text-xs text-muted-foreground">
+          <tr>
+            <th scope="col" className="py-1.5 font-medium">Time before the date</th>
+            <th scope="col" className="py-1.5 font-medium">Person responsible</th>
+            {RECIPIENTS.map((r) => <th key={r.key} scope="col" className="py-1.5 font-medium">{r.label}</th>)}
+          </tr>
+        </thead>
+        <tbody className="divide-y">
+          {rows.map((d) => (
+            <tr key={d}>
+              <td className="py-1.5">{d === 0 ? "On the day" : `${d} day${d === 1 ? "" : "s"}`}</td>
+              <td className="py-1.5 text-muted-foreground">always</td>
+              {RECIPIENTS.map((r) => (
+                <td key={r.key} className="py-1.5">
+                  <input type="checkbox" checked={m[String(d)].includes(r.key)} onChange={() => flip(d, r.key)} aria-label={`${r.label}, ${d} days before`} />
+                </td>
+              ))}
+            </tr>
+          ))}
+          <tr>
+            <td className="py-1.5">Overdue (weekly)</td>
+            <td className="py-1.5 text-muted-foreground" colSpan={4}>everyone above, while the date stays open</td>
+          </tr>
+        </tbody>
+      </table>
+      <div className="flex items-center gap-3">
+        <Button
+          type="button"
+          size="sm"
+          disabled={pending}
+          onClick={() =>
+            start(async () => {
+              const r = await saveReminderRecipients(m);
+              setMsg(r.ok ? "Saved." : r.error ?? "Could not save.");
+              if (r.ok) router.refresh();
+            })
+          }
+        >
+          Save reminder rules
+        </Button>
+        {msg && <span className="text-sm text-muted-foreground">{msg}</span>}
+      </div>
+      <p className="text-xs text-muted-foreground">The days come from &ldquo;default reminder days&rdquo; above (each deadline can have its own). External counsel are the people with the External counsel role who are granted on the case; Legal Managers are those with approval authority who may see the case.</p>
+    </div>
   );
 }

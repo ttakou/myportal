@@ -84,10 +84,10 @@ export default async function LegalRegister({ searchParams }: { searchParams: SP
           </thead>
           <tbody className="divide-y">
             {list.map((m) => (
-              <tr key={m.id} className="align-top">
+              <tr key={m.id} className="relative cursor-pointer align-top hover:bg-muted/50">
                 <td className="whitespace-nowrap px-3 py-2 font-semibold"><Link href={`/legal/matters/${m.id}`} className="hover:underline">{m.ref}</Link></td>
                 <td className="px-3 py-2">
-                  <Link href={`/legal/matters/${m.id}`} className="font-medium hover:underline">{m.title}</Link> <ConfidentialityTag value={m.confidentiality} />
+                  <Link href={`/legal/matters/${m.id}`} className="font-medium hover:underline after:absolute after:inset-0 after:content-['']">{m.title}</Link> <ConfidentialityTag value={m.confidentiality} />
                   <span className="block text-xs text-muted-foreground">{MATTER_TYPE_LABEL[m.matter_type]} · {m.category}</span>
                 </td>
                 <td className="px-3 py-2 text-xs">{m.parties.join(", ") || "—"}</td>

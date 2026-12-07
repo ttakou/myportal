@@ -1,7 +1,7 @@
 import { LEGAL_CAPS, requireLegalCap, type LegalLevel } from "@/lib/legal/access";
 import { getAccessAdmin, getSettings, listPeople } from "@/lib/legal/data";
 import { Card, fmtDate } from "../_components/ui";
-import { GrantForm, GrantRow, MfaToggle, PermissionSelect, SettingsForm } from "../_components/access-controls";
+import { GrantForm, GrantRow, LifecycleEditor, MfaToggle, PermissionSelect, ReminderMatrix, SettingsForm } from "../_components/access-controls";
 
 export default async function LegalAccessPage() {
   await requireLegalCap("/legal/access", "access.manage", "all");
@@ -98,6 +98,12 @@ export default async function LegalAccessPage() {
         <SettingsForm categories={settings.categories} courts={settings.courts} departments={settings.departments} reviewMonths={settings.reviewMonths} reminderDays={settings.reminderDays} />
       </Card>
 
+      <Card title="Case lifecycles by kind of case">
+        <LifecycleEditor initial={settings.lifecycles} />
+      </Card>
+      <Card title="Who is reminded before court dates and deadlines">
+        <ReminderMatrix days={settings.reminderDays} initial={settings.reminderRecipients} />
+      </Card>
       <Card title="Safeguards (always on)">
         <ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">
           <li>Deny by default: the database checks the role, the assignment and each matter&apos;s confidentiality on every read, search and export.</li>

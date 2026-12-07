@@ -184,13 +184,15 @@ export function MatterForm({
 // Lifecycle
 // ---------------------------------------------------------------------------
 
-export function StageForm({ matterId, stage }: { matterId: string; stage: Stage }) {
-  const [to, setTo] = useState<string>(OPEN_STAGES[Math.min(OPEN_STAGES.indexOf(stage as (typeof OPEN_STAGES)[number]) + 1, OPEN_STAGES.length - 1)] ?? "assessment");
+export function StageForm({ matterId, stage, path }: { matterId: string; stage: Stage; path?: { stage: string; label: string }[] }) {
+  const steps = path?.length ? path : OPEN_STAGES.map((s) => ({ stage: s, label: STAGE_LABEL[s] }));
+  const at = steps.findIndex((p) => p.stage === stage);
+  const [to, setTo] = useState<string>((steps[Math.min(at + 1, steps.length - 1)] ?? steps[0]).stage);
   const [reason, setReason] = useState("");
   const { pending, error, run } = useRun();
   return (
     <fieldset disabled={pending} className="flex flex-wrap items-end gap-2">
-      <label className={label}>Move to<Select value={to} onChange={setTo} options={Object.fromEntries(OPEN_STAGES.filter((s) => s !== stage).map((s) => [s, STAGE_LABEL[s]]))} /></label>
+      <label className={label}>Move to<Select value={to} onChange={setTo} options={Object.fromEntries(steps.filter((s) => s.stage !== stage).map((s) => [s.stage, s.label]))} /></label>
       <label className={`${label} min-w-[14rem] flex-1`}>Reason (recorded)<input value={reason} onChange={(e) => setReason(e.target.value)} className={field} /></label>
       <Button type="button" onClick={() => run(() => moveStage(matterId, to, reason), () => setReason(""))}>Move stage</Button>
       <div className="basis-full"><Err e={error} /></div>
@@ -251,13 +253,13 @@ export function CloseForm({ matterId, openTasks, pendingProceedings, canExceptio
   );
 }
 
-export function ReopenForm({ matterId }: { matterId: string }) {
-  const [stage, setStage] = useState("proceedings");
+export function ReopenForm({ matterId, path }: { matterId: string; path?: { stage: string; label: string }[] }) {
+  const [stage, setStage] = useState(path?.length ? path[path.length - 1].stage : "proceedings");
   const [reason, setReason] = useState("");
   const { pending, error, run } = useRun();
   return (
     <fieldset disabled={pending} className="flex flex-wrap items-end gap-2">
-      <label className={label}>Reopen at<Select value={stage} onChange={setStage} options={Object.fromEntries(OPEN_STAGES.map((s) => [s, STAGE_LABEL[s]]))} /></label>
+      <label className={label}>Reopen at<Select value={stage} onChange={setStage} options={Object.fromEntries((path?.length ? path : OPEN_STAGES.map((s) => ({ stage: s, label: STAGE_LABEL[s] }))).map((s) => [s.stage, s.label]))} /></label>
       <label className={`${label} min-w-[14rem] flex-1`}>Reason (recorded; the closure record is kept)<input value={reason} onChange={(e) => setReason(e.target.value)} className={field} /></label>
       <Button type="button" onClick={() => run(() => reopenMatter(matterId, stage, reason))}>Reopen</Button>
       <div className="basis-full"><Err e={error} /></div>

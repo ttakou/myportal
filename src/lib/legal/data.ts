@@ -22,11 +22,14 @@ export interface LegalSettings {
   reviewMonths: number;
   reminderDays: number[];
   baseCurrency: string;
+  lifecycles: import("./workflow").Lifecycles;
+  /** Days before a deadline → who is reminded besides its owner (officer, counsel, manager). */
+  reminderRecipients: Record<string, string[]>;
 }
 
 export async function getSettings(): Promise<LegalSettings> {
   const supabase = createClient();
-  const { data } = await supabase.from("legal_settings").select("categories, courts, departments, review_months, reminder_days, base_currency").maybeSingle();
+  const { data } = await supabase.from("legal_settings").select("categories, courts, departments, review_months, reminder_days, base_currency, lifecycles, reminder_recipients").maybeSingle();
   return {
     categories: (data?.categories as string[]) ?? [],
     courts: (data?.courts as string[]) ?? [],
@@ -34,6 +37,8 @@ export async function getSettings(): Promise<LegalSettings> {
     reviewMonths: (data?.review_months as number) ?? 3,
     reminderDays: (data?.reminder_days as number[]) ?? [30, 15, 7, 3, 1],
     baseCurrency: (data?.base_currency as string) ?? "XAF",
+    lifecycles: (data?.lifecycles as import("./workflow").Lifecycles) ?? {},
+    reminderRecipients: (data?.reminder_recipients as Record<string, string[]>) ?? {},
   };
 }
 

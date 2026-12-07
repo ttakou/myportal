@@ -37,7 +37,6 @@ export default async function ClaimRecord({ params }: { params: Promise<{ id: st
 
   return (
     <div className="space-y-4">
-      <Link href="/legal/claims" className="text-sm text-muted-foreground hover:underline">← Claims &amp; demands</Link>
       <header className="space-y-2 rounded-lg border bg-card p-4">
         <p className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
           <span className="font-semibold text-foreground">{c.ref}</span> · {c.direction === "received" ? "Received" : "Sent"} · {CLAIM_KIND_LABEL[c.kind]} <ConfidentialityTag value={c.confidentiality} /> <RiskBadge risk={c.risk_rating} />

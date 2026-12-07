@@ -69,9 +69,9 @@ export default async function Claims({ searchParams }: { searchParams: Promise<{
               {shown.map((c) => {
                 const rs = replyState(c.response_due, claimWaiting(c.status), today);
                 return (
-                  <tr key={c.id} className="align-top">
+                  <tr key={c.id} className="relative cursor-pointer align-top hover:bg-muted/50">
                     <td className="py-2">
-                      <Link href={`/legal/claims/${c.id}`} className="font-medium hover:underline">{c.ref} · {c.title}</Link>
+                      <Link href={`/legal/claims/${c.id}`} className="font-medium hover:underline after:absolute after:inset-0 after:content-['']">{c.ref} · {c.title}</Link>
                       <span className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
                         {c.direction === "received" ? "Received" : "Sent"} · {CLAIM_KIND_LABEL[c.kind]} · {fmtDate(c.received_on)} <RiskBadge risk={c.risk_rating} /> <ConfidentialityTag value={c.confidentiality} />
                       </span>
@@ -81,7 +81,7 @@ export default async function Claims({ searchParams }: { searchParams: Promise<{
                     <td className={`py-2 ${REPLY_STATE_TONE[rs]}`}>{c.response_due ? fmtDate(c.response_due) : "—"}{rs === "overdue" ? " — overdue" : ""}</td>
                     <td className="py-2">
                       {CLAIM_STATUS_LABEL[c.status]}
-                      {c.status === "escalated" && c.matter_id && <Link href={`/legal/matters/${c.matter_id}`} className="block text-xs underline">{c.matter_ref ?? "case"}</Link>}
+                      {c.status === "escalated" && c.matter_id && <Link href={`/legal/matters/${c.matter_id}`} className="relative z-10 block text-xs underline">{c.matter_ref ?? "case"}</Link>}
                     </td>
                     <td className="py-2 text-xs">{c.officer_name}</td>
                   </tr>

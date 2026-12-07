@@ -67,13 +67,13 @@ export default async function Correspondence({ searchParams }: { searchParams: P
               {shown.map((l) => {
                 const rs = replyState(l.response_due, letterWaiting(l.status), today);
                 return (
-                  <tr key={l.id} className="align-top">
+                  <tr key={l.id} className="relative cursor-pointer align-top hover:bg-muted/50">
                     <td className="py-2 font-mono text-xs">
                       <span className={`mr-1 inline-block rounded px-1 font-sans text-[10px] font-semibold ${l.direction === "incoming" ? "bg-blue-100 text-blue-900" : "bg-violet-100 text-violet-900"}`}>{l.direction === "incoming" ? "IN" : "OUT"}</span>
                       {l.ref}
                     </td>
                     <td className="py-2">
-                      <Link href={`/legal/correspondence/${l.id}`} className="font-medium hover:underline">{l.correspondent} — {l.subject}</Link>
+                      <Link href={`/legal/correspondence/${l.id}`} className="font-medium hover:underline after:absolute after:inset-0 after:content-['']">{l.correspondent} — {l.subject}</Link>
                       <span className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
                         {CHANNEL_LABEL[l.channel]}{l.their_ref ? ` · their ref ${l.their_ref}` : ""}{l.matter_ref ? ` · ${l.matter_ref}` : ""}{l.claim_ref ? ` · ${l.claim_ref}` : ""}{l.reply_to_ref ? ` · answers ${l.reply_to_ref}` : ""} <ConfidentialityTag value={l.confidentiality} />
                       </span>

@@ -37,7 +37,6 @@ export default async function AdviceRecord({ params }: { params: Promise<{ id: s
 
   return (
     <div className="space-y-4">
-      <Link href="/legal/advice" className="text-sm text-muted-foreground hover:underline">← Legal requests</Link>
       <header className="space-y-2 rounded-lg border bg-card p-4">
         <p className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
           <span className="font-semibold text-foreground">{r.ref}</span> · {ADVICE_CATEGORY_LABEL[r.category]} · urgency {URGENCY_LABEL[r.urgency]} {handler && <ConfidentialityTag value={r.confidentiality} />}
