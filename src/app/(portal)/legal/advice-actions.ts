@@ -37,6 +37,10 @@ export async function submitRequest(v: Record<string, string>): Promise<ActionRe
   const category = oneOf(v.category, CATEGORIES);
   const urgency = oneOf(v.urgency, URGENCY) ?? "normal";
   if (clean(v.title).length < 3 || !category || !clean(v.requested_outcome)) return { ok: false, error: "Give a title, the category and what you need from Legal." };
+  const rawValue = clean(v.contract_value).replace(/[\s,]/g, "");
+  const contractValue = rawValue && Number.isFinite(Number(rawValue)) && Number(rawValue) >= 0 ? Math.round(Number(rawValue) * 100) / 100 : null;
+  if (rawValue && contractValue == null) return { ok: false, error: "The contract value is not a number." };
+  if (contractValue != null && !/^[A-Z]{3}$/.test(clean(v.contract_currency).toUpperCase())) return { ok: false, error: "Give the currency of the contract value (e.g. XAF)." };
   const supabase = createClient();
   const { data, error } = await supabase
     .from("legal_advice_requests")
@@ -50,6 +54,10 @@ export async function submitRequest(v: Record<string, string>): Promise<ActionRe
       details: clean(v.details, 8000) || null,
       contract_ref: clean(v.contract_ref, 120) || null,
       contract_version: clean(v.contract_version, 60) || null,
+      counterparty: clean(v.counterparty, 300) || null,
+      contract_type: clean(v.contract_type, 120) || null,
+      contract_value: contractValue,
+      contract_currency: contractValue != null && /^[A-Z]{3}$/.test(clean(v.contract_currency).toUpperCase()) ? clean(v.contract_currency).toUpperCase() : null,
     })
     .select("id")
     .single();
@@ -101,17 +109,19 @@ export async function addMessage(id: string, kind: "question" | "reply" | "note"
   return { ok: true };
 }
 
-export async function saveOpinion(id: string, body: string, opinionId?: string): Promise<ActionResult> {
+export async function saveOpinion(id: string, body: string, opinionId?: string, verdict?: { clearance?: string; conditions?: string }): Promise<ActionResult> {
   const a = await getLegalAccess();
   if (!a.member || level(a, "advice.handle") === "none" || !isUuid(id)) return NOT_ALLOWED;
   if (clean(body).length < 10) return { ok: false, error: "Write the opinion." };
+  const clearance = oneOf(verdict?.clearance, ["cleared", "cleared_with_conditions", "not_cleared"]);
+  const extra = { clearance, conditions: clearance === "cleared_with_conditions" ? clean(verdict?.conditions, 4000) || null : null };
   const supabase = createClient();
   if (opinionId) {
     if (!isUuid(opinionId)) return NOT_ALLOWED;
-    const { data, error } = await supabase.from("legal_advice_opinions").update({ body: clean(body, 20000) }).eq("id", opinionId).eq("status", "draft").select("id");
+    const { data, error } = await supabase.from("legal_advice_opinions").update({ body: clean(body, 20000), ...extra }).eq("id", opinionId).eq("status", "draft").select("id");
     if (error || !data?.length) return fail(error, "Only a draft can be edited.");
   } else {
-    const { error } = await supabase.from("legal_advice_opinions").insert({ tenant_id: await tenant(), request_id: id, body: clean(body, 20000) });
+    const { error } = await supabase.from("legal_advice_opinions").insert({ tenant_id: await tenant(), request_id: id, body: clean(body, 20000), ...extra });
     if (error) return fail(error, "Not allowed on this request.");
     await supabase.from("legal_advice_requests").update({ status: "pending_approval" }).eq("id", id).in("status", ["submitted", "in_progress", "clarification"]);
   }
@@ -198,5 +208,52 @@ export async function revokePower(id: string, reason: string): Promise<ActionRes
     .select("id");
   if (error || !data?.length) return fail(error, "Could not revoke.");
   revalidatePath("/legal/powers");
+  return { ok: true };
+}
+
+// ---------------------------------------------------------------------------
+// Contract review: clause comments
+// ---------------------------------------------------------------------------
+const SEVERITIES = ["must_change", "should_change", "suggestion"];
+
+export async function addContractComment(id: string, v: Record<string, string>): Promise<ActionResult> {
+  const a = await getLegalAccess();
+  if (!a.member || level(a, "advice.handle") === "none" || !isUuid(id)) return NOT_ALLOWED;
+  if (!clean(v.clause_ref) || !clean(v.comment)) return { ok: false, error: "Give the clause and the comment." };
+  const supabase = createClient();
+  const { error } = await supabase.from("legal_contract_comments").insert({
+    tenant_id: await tenant(),
+    request_id: id,
+    clause_ref: clean(v.clause_ref, 120),
+    original_text: clean(v.original_text, 4000) || null,
+    comment: clean(v.comment, 4000),
+    proposed_text: clean(v.proposed_text, 4000) || null,
+    severity: oneOf(v.severity, SEVERITIES) ?? "should_change",
+    author_id: a.userId,
+  });
+  if (error) return fail(error, "Not allowed on this request.");
+  refresh(id);
+  return { ok: true };
+}
+
+/** Follow-up of a comment (Legal, or the requester once the review is delivered). */
+export async function commentStatus(id: string, commentId: string, status: string, note: string): Promise<ActionResult> {
+  const a = await getLegalAccess();
+  const st = oneOf(status, ["open", "accepted", "rejected", "resolved"]);
+  if (!a.member || !isUuid(id) || !isUuid(commentId) || !st) return NOT_ALLOWED;
+  const supabase = createClient();
+  const { data, error } = await supabase.from("legal_contract_comments").update({ status: st, resolution_note: clean(note, 2000) || null }).eq("id", commentId).select("id");
+  if (error || !data?.length) return fail(error, "Not allowed.");
+  refresh(id);
+  return { ok: true };
+}
+
+export async function deleteContractComment(id: string, commentId: string): Promise<ActionResult> {
+  const a = await getLegalAccess();
+  if (!a.member || !isUuid(id) || !isUuid(commentId)) return NOT_ALLOWED;
+  const supabase = createClient();
+  const { data, error } = await supabase.from("legal_contract_comments").delete().eq("id", commentId).select("id");
+  if (error || !data?.length) return fail(error, "Comments on a delivered review are kept.");
+  refresh(id);
   return { ok: true };
 }

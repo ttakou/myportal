@@ -15,11 +15,17 @@ import { MAX_BYTES, mimeOf, precheck, safeName, sniff } from "@/lib/legal/docume
  */
 
 const BUCKET = "legal-docs";
-type Container = "advice" | "corporate" | "library";
-const CONTAINERS: Container[] = ["advice", "corporate", "library"];
+type Container = "advice" | "corporate" | "library" | "claim" | "correspondence";
+const CONTAINERS: Container[] = ["advice", "corporate", "library", "claim", "correspondence"];
 const NOT_ALLOWED: ActionResult = { ok: false, error: "Not allowed." };
 const isUuid = (s: unknown): s is string => typeof s === "string" && /^[0-9a-f-]{36}$/i.test(s);
-const PATHS: Record<Container, (id: string) => string> = { advice: (id) => `/legal/advice/${id}`, corporate: () => "/legal/corporate", library: () => "/legal/library" };
+const PATHS: Record<Container, (id: string) => string> = {
+  advice: (id) => `/legal/advice/${id}`,
+  corporate: () => "/legal/corporate",
+  library: () => "/legal/library",
+  claim: (id) => `/legal/claims/${id}`,
+  correspondence: (id) => `/legal/correspondence/${id}`,
+};
 
 async function allowed(container: string, id: string): Promise<string | null> {
   const a = await getLegalAccess();

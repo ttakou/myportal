@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { level, requireLegal } from "@/lib/legal/access";
-import { getSettings, listDeadlines, listMatters, listMyTasks } from "@/lib/legal/data";
+import { getSettings, listClaims, listDeadlines, listLetters, listMatters, listMyTasks } from "@/lib/legal/data";
+import { claimWaiting, letterWaiting, replyState } from "@/lib/legal/registers";
 import { daysBetween, isOverdue, localDay } from "@/lib/legal/calendar";
 import { reviewDue, STAGE_LABEL, OPEN_STAGES } from "@/lib/legal/workflow";
 import { Card, ConfidentialityTag, fmtDate, RiskBadge } from "./_components/ui";
@@ -11,12 +12,24 @@ import { alertTone, STAGE_BAR, StatTile } from "@/components/ui/stat-tile";
 export default async function LegalOverview() {
   const access = await requireLegal("/legal");
   // People without case access (e.g. business requesters) land on their legal requests.
-  if (level(access, "matters.view") === "none") redirect(level(access, "advice.request") !== "none" || level(access, "advice.handle") !== "none" ? "/legal/advice" : level(access, "finance.view") !== "none" ? "/legal/finance" : "/legal/reports");
-  const [matters, settings, tasks, deadlines] = await Promise.all([
+  if (level(access, "matters.view") === "none") {
+    redirect(
+      level(access, "advice.request") !== "none" || level(access, "advice.handle") !== "none" ? "/legal/advice"
+      : level(access, "finance.view") !== "none" ? "/legal/finance"
+      : level(access, "correspondence.view") !== "none" ? "/legal/correspondence"
+      : level(access, "knowledge.view") !== "none" ? "/legal/knowledge"
+      : level(access, "corporate.view") !== "none" ? "/legal/corporate"
+      : "/legal/reports",
+    );
+  }
+  const seesMail = level(access, "correspondence.view") !== "none";
+  const [matters, settings, tasks, deadlines, claims, letters] = await Promise.all([
     listMatters(),
     getSettings(),
     listMyTasks(access.userId),
     listDeadlines({ fromIso: new Date(Date.now() - 400 * 864e5).toISOString(), toIso: new Date(Date.now() + 15 * 864e5).toISOString() }),
+    listClaims(),
+    seesMail ? listLetters() : Promise.resolve([]),
   ]);
   const today = new Date().toISOString().slice(0, 10);
   const openDl = deadlines.filter((d) => d.status === "scheduled" && d.matter_stage !== "closed");
@@ -28,6 +41,10 @@ export default async function LegalOverview() {
   const high = active.filter((m) => m.risk_rating === "high" || m.risk_rating === "critical");
   const overdueReview = active.filter((m) => reviewDue(m.last_reviewed, m.intake_date, settings.reviewMonths, today));
   const mine = active.filter((m) => m.officer_id === access.userId);
+  const openClaims = claims.filter((c) => claimWaiting(c.status) || c.status === "responded");
+  const claimsOverdue = openClaims.filter((c) => replyState(c.response_due, claimWaiting(c.status), today) === "overdue");
+  const waitingLetters = letters.filter((l) => letterWaiting(l.status));
+  const lettersOverdue = waitingLetters.filter((l) => replyState(l.response_due, true, today) === "overdue");
   const byStage = OPEN_STAGES.map((s) => ({ s, n: active.filter((m) => m.stage === s).length }));
   return (
     <div className="space-y-5">
@@ -42,6 +59,12 @@ export default async function LegalOverview() {
         <StatTile label="My tasks" value={tasks.length} note="open tasks assigned to me" tone="people" />
         <StatTile label="Upcoming deadlines" value={upcoming.length} note={`verified, next 14 days · ${unverifiedSoon.length} unverified`} href="/legal/calendar" tone={unverifiedSoon.length ? "watch" : "time"} />
         <StatTile label="Overdue deadlines" value={overdueDl.length} note="required, past due, still open" href="/legal/calendar?view=overdue" tone={alertTone(overdueDl.length, "bad")} />
+      </div>
+      <div className={`grid grid-cols-2 gap-3 ${seesMail ? "lg:grid-cols-4" : "lg:grid-cols-2"}`}>
+        <StatTile size="md" label="Open claims & demands" value={openClaims.length} note="pre-litigation, not finished" href="/legal/claims" tone="info" />
+        <StatTile size="md" label="Claim replies overdue" value={claimsOverdue.length} note="reply date passed" href="/legal/claims?view=overdue" tone={alertTone(claimsOverdue.length, "bad")} />
+        {seesMail && <StatTile size="md" label="Letters awaiting reply" value={waitingLetters.length} note="in the mail register" href="/legal/correspondence" tone="time" />}
+        {seesMail && <StatTile size="md" label="Letter replies overdue" value={lettersOverdue.length} note="reply date passed" href="/legal/correspondence?view=overdue" tone={alertTone(lettersOverdue.length, "bad")} />}
       </div>
       <div className="grid gap-4 lg:grid-cols-2">
         <Card title="Active matters by stage">

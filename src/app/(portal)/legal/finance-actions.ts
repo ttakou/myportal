@@ -96,7 +96,7 @@ export async function saveRecord(kind: RecordKind, matterId: string, v: V): Prom
     row = { ...base, firm_id: v.firm_id, lead_counsel: clean(v.lead_counsel, 200) || null, terms: clean(v.terms, 2000) || null, start_date: date(v.start_date), end_date: date(v.end_date), currency: c, budget_amount: budget, fee_cap: cap, conflict_status: oneOf(v.conflict_status, ["pending", "cleared", "conflict"]) ?? "pending" };
   } else if (kind === "cost") {
     const amt = amount(v.amount);
-    if (!oneOf(v.kind, ["fee_invoice", "commitment", "court_fee", "expense", "award_paid", "award_received", "settlement_paid", "settlement_received", "recovery"]) || !date(v.txn_date) || !c || !amt || Number.isNaN(amt)) {
+    if (!oneOf(v.kind, ["fee_invoice", "commitment", "court_fee", "expense", "award_paid", "award_received", "settlement_paid", "settlement_received", "recovery", "arbitration_advance", "arbitrator_fee"]) || !date(v.txn_date) || !c || !amt || Number.isNaN(amt)) {
       return { ok: false, error: "Give the type, date, amount and currency." };
     }
     const rate = await fx(v, c);

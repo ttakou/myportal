@@ -15,10 +15,12 @@ export const COST_KIND_LABEL: Record<string, string> = {
   settlement_paid: "Settlement paid",
   settlement_received: "Settlement received",
   recovery: "Recovery",
+  arbitration_advance: "Arbitration advance on costs (institution)",
+  arbitrator_fee: "Arbitrator fee",
 };
 /** Money leaving the company. Commitments are spend-to-come, not yet paid. */
-export const OUTFLOW = new Set(["fee_invoice", "court_fee", "expense", "award_paid", "settlement_paid"]);
-export const SPEND_KINDS = new Set(["fee_invoice", "commitment", "court_fee", "expense"]);
+export const OUTFLOW = new Set(["fee_invoice", "court_fee", "expense", "award_paid", "settlement_paid", "arbitration_advance", "arbitrator_fee"]);
+export const SPEND_KINDS = new Set(["fee_invoice", "commitment", "court_fee", "expense", "arbitration_advance", "arbitrator_fee"]);
 
 export const CONTINGENT_LABEL: Record<string, string> = { none: "Not a contingent liability", disclosed: "Contingent liability — disclose", remote: "Remote — no disclosure" };
 export const DECISION_TYPE_LABEL: Record<string, string> = { judgment: "Judgment", order: "Order", award: "Arbitral award", ruling: "Ruling", dismissal: "Dismissal", other: "Other" };

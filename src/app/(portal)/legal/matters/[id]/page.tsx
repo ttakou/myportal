@@ -1,7 +1,10 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { legalLog, level, requireLegal } from "@/lib/legal/access";
-import { getMatter, getMatterHistory, getMoney, getSettings, listDeadlines, listDocuments, listFirms, listHolds, listLegalMembers, listParties, type HistoryEntry } from "@/lib/legal/data";
+import { getMatter, getMatterHistory, getMoney, getSettings, listArbitrators, listDeadlines, listDocuments, listFirms, listHolds, listLegalMembers, listLetters, listParties, listRecovery, type HistoryEntry } from "@/lib/legal/data";
+import { money as fmtMoney } from "@/lib/legal/finance";
+import { APPOINTED_BY_LABEL, ARBITRATOR_ROLE_LABEL, ARBITRATOR_STATUS_LABEL, LETTER_STATUS_LABEL, letterWaiting, OUTCOME_LABEL, recoveryPosition, RECOVERY_ACTION_LABEL, RECOVERY_STATUS_LABEL, replyState, REPLY_STATE_TONE } from "@/lib/legal/registers";
+import { ArbitratorForm, ArbitratorStatus, LessonForm, LetterForm, RecoveryForm, RecoveryOutcome } from "../../_components/register-forms";
 import { CounselCard, DisputeCard, ExposureCard, type MoneyFlags } from "../../_components/money-cards";
 import { ConvertButton } from "../../_components/finance-forms";
 import { DocumentList, HoldList } from "../../_components/document-list";
@@ -49,6 +52,11 @@ const ENTITY: Record<string, string> = {
   legal_chronology: "Chronology",
   legal_closures: "Closure",
   legal_matter_links: "Link",
+  legal_arbitrators: "Arbitrator",
+  legal_recovery_actions: "Recovery step",
+  legal_correspondence: "Letter",
+  legal_lessons: "Lesson",
+  legal_claims: "Claim",
 };
 const HIDDEN = new Set(["id", "tenant_id", "matter_id", "updated_at", "created_at"]);
 
@@ -74,7 +82,7 @@ export default async function MatterPage({ params }: { params: Promise<{ id: str
   }
   await legalLog("view", "legal_matters", m.id, m.ref, "Opened the matter");
   const supabase = createClient();
-  const [{ data: editable }, { data: finVisible }, settings, members, parties, history, deadlines, documents, holds, money, firms] = await Promise.all([
+  const [{ data: editable }, { data: finVisible }, settings, members, parties, history, deadlines, documents, holds, money, firms, arbitrators, recovery, letters] = await Promise.all([
     supabase.rpc("legal_matter_editable", { p_matter: m.id }),
     supabase.rpc("legal_finance_visible", { p_matter: m.id }),
     getSettings(),
@@ -86,6 +94,9 @@ export default async function MatterPage({ params }: { params: Promise<{ id: str
     listHolds(m.id),
     getMoney(m.id),
     listFirms(),
+    listArbitrators(m.id),
+    listRecovery(m.id),
+    listLetters({ matterId: m.id }),
   ]);
   const canEdit = !!editable;
   const moneyFlags: MoneyFlags = {
@@ -108,6 +119,12 @@ export default async function MatterPage({ params }: { params: Promise<{ id: str
   // Task assignees: the officer plus the matter team (people without access are refused anyway).
   const teamIds = new Set([m.officer_id, ...m.members.map((x) => x.profile_id)]);
   const assignable = members.filter((p) => teamIds.has(p.id) || level(access, "matters.view") === "all");
+  const isArbitration = m.matter_type === "arbitration" || m.proceedings.some((p) => p.kind === "arbitration") || arbitrators.length > 0;
+  const arbProcs = m.proceedings.filter((p) => p.kind === "arbitration");
+  const awarded = money.decisions.filter((d) => d.award_direction === "in_favour");
+  const showRecovery = (canEdit || !!finVisible) && (["decision", "appeal", "enforcement"].includes(m.stage) || recovery.length > 0 || awarded.length > 0);
+  const position = recoveryPosition(money.decisions, money.settlements, recovery);
+  const canLesson = !open && (level(access, "matters.edit") !== "none" || level(access, "knowledge.manage") !== "none");
 
   return (
     <div className="space-y-4">
@@ -196,6 +213,7 @@ export default async function MatterPage({ params }: { params: Promise<{ id: str
                     {p.parent_id && procById.get(p.parent_id) && <span className="block text-xs text-muted-foreground">↳ follows {procLabel(procById.get(p.parent_id)!)}</span>}
                     {p.notes && <span className="block text-xs text-muted-foreground">{p.notes}</span>}
                     {(p.tribunal || p.seat) && <span className="block text-xs text-muted-foreground">Tribunal: {p.tribunal ?? "—"} · seat {p.seat ?? "—"}</span>}
+                    {(p.institution || p.rules || p.language) && <span className="block text-xs text-muted-foreground">{[p.institution, p.rules, p.language && `language ${p.language}`].filter(Boolean).join(" · ")}</span>}
                   </td>
                   <td className="py-2">{p.court}{p.case_number ? ` · ${p.case_number}` : ""}{p.jurisdiction ? <span className="block text-xs text-muted-foreground">{p.jurisdiction}</span> : null}</td>
                   <td className="py-2 text-xs">{p.our_role ? OUR_ROLE_LABEL[p.our_role] : "—"}</td>
@@ -210,6 +228,34 @@ export default async function MatterPage({ params }: { params: Promise<{ id: str
         {canEdit && <ProceedingForm matterId={m.id} parents={m.proceedings.map((p) => ({ id: p.id, label: procLabel(p) }))} courts={settings.courts} />}
         <p className="mt-2 text-xs text-muted-foreground">An appeal is its own record, linked to the original: the original court reference never changes and both stay searchable.</p>
       </Card>
+
+      {isArbitration && (
+        <Card title={`Arbitral tribunal · ${arbitrators.filter((a) => ["proposed", "confirmed", "challenged"].includes(a.status)).length} sitting`}>
+          <ul className="mb-3 divide-y text-sm">
+            {arbitrators.map((a) => (
+              <li key={a.id} className="flex flex-wrap items-start justify-between gap-2 py-2">
+                <div className="min-w-0">
+                  <p className={["replaced", "resigned", "removed"].includes(a.status) ? "text-muted-foreground line-through" : "font-medium"}>
+                    {a.name} <span className="text-xs font-normal text-muted-foreground">· {ARBITRATOR_ROLE_LABEL[a.role]} · nominated by {APPOINTED_BY_LABEL[a.appointed_by]}</span>
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    <span className={a.status === "challenged" ? "font-semibold text-orange-800" : a.status === "confirmed" ? "text-green-800" : ""}>{ARBITRATOR_STATUS_LABEL[a.status]}</span>
+                    {a.confirmed_on ? ` ${fmtDate(a.confirmed_on)}` : a.nominated_on ? ` · nominated ${fmtDate(a.nominated_on)}` : ""}
+                    {" · "}{a.conflict_checked ? "conflict check done" : <strong className="text-amber-800">conflict check pending</strong>}
+                    {a.nationality ? ` · ${a.nationality}` : ""}{a.fee_arrangement ? ` · fees: ${a.fee_arrangement}` : ""}
+                  </p>
+                  {a.challenge_note && <p className="text-xs">Challenge: {a.challenge_note}</p>}
+                  {a.conflict_note && <p className="text-xs">Disclosures: {a.conflict_note}</p>}
+                </div>
+                {canEdit && <ArbitratorStatus id={a.id} matterId={m.id} status={a.status} conflictChecked={a.conflict_checked} />}
+              </li>
+            ))}
+            {arbitrators.length === 0 && <li className="py-1.5 text-muted-foreground">No arbitrator recorded yet.</li>}
+          </ul>
+          {canEdit && open && <div className="rounded-md border p-3"><ArbitratorForm matterId={m.id} proceedings={arbProcs.map((p) => ({ id: p.id, label: procLabel(p) }))} /></div>}
+          <p className="mt-2 text-xs text-muted-foreground">Record the institution, rules, seat and language on the arbitration proceeding; advances on costs and arbitrator fees go in the cost ledger.</p>
+        </Card>
+      )}
 
       <Card title={`Court calendar · ${deadlines.filter((d) => d.status === "scheduled").length} upcoming`}>
         <DeadlineList items={deadlines} today={today} userId={access.userId} editable={canEdit ? new Set([m.id]) : new Set()} canApprove={canApprove} showMatter={false} />
@@ -253,6 +299,63 @@ export default async function MatterPage({ params }: { params: Promise<{ id: str
       {finVisible ? <ExposureCard m={money} matterId={m.id} f={moneyFlags} base={settings.baseCurrency} /> : null}
       {finVisible ? <CounselCard m={money} matterId={m.id} f={moneyFlags} base={settings.baseCurrency} firms={firms} /> : null}
       <DisputeCard m={money} matterId={m.id} f={moneyFlags} base={settings.baseCurrency} proceedings={m.proceedings.map((p) => ({ id: p.id, label: procLabel(p) }))} documents={documents} />
+
+      {showRecovery && (
+        <Card title="Enforcement & recovery" actions={<Link href="/legal/enforcement" className="text-xs underline">All matters</Link>}>
+          {position.length > 0 ? (
+            <ul className="mb-3 grid gap-2 text-sm md:grid-cols-2">
+              {position.map((p) => (
+                <li key={p.currency} className="rounded-md border p-2">
+                  <p className="text-xs text-muted-foreground">{p.currency}</p>
+                  <p>Due {fmtMoney(p.due, p.currency)} · recovered <strong>{fmtMoney(p.recovered, p.currency)}</strong>{p.rate != null ? ` (${Math.round(p.rate * 100)}%)` : ""}</p>
+                  <p className={p.outstanding > 0 ? "text-xs font-semibold text-orange-800" : "text-xs text-green-800"}>Outstanding {fmtMoney(p.outstanding, p.currency)} · costs {fmtMoney(p.costs, p.currency)}</p>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="mb-3 text-sm text-muted-foreground">No award in the company&apos;s favour recorded yet (record decisions under Disputes).</p>
+          )}
+          <ol className="mb-3 space-y-2 text-sm">
+            {recovery.map((r) => (
+              <li key={r.id} className="flex flex-wrap items-start justify-between gap-2 border-l-2 border-muted pl-3">
+                <div>
+                  <p className="text-xs text-muted-foreground">{fmtDate(r.action_date)} · {RECOVERY_STATUS_LABEL[r.status]} · {r.created_by_name}{r.agent ? ` · ${r.agent}` : ""}</p>
+                  <p className="font-medium">{RECOVERY_ACTION_LABEL[r.action]}{r.amount_recovered ? ` — ${fmtMoney(r.amount_recovered, r.currency)} recovered` : ""}{r.cost_amount ? ` · cost ${fmtMoney(r.cost_amount, r.currency)}` : ""}</p>
+                  {r.note && <p className="text-xs">{r.note}</p>}
+                </div>
+                {canEdit && r.status === "planned" && <RecoveryOutcome id={r.id} matterId={m.id} currency={r.currency ?? settings.baseCurrency} />}
+              </li>
+            ))}
+            {recovery.length === 0 && <li className="text-muted-foreground">No recovery step yet.</li>}
+          </ol>
+          {canEdit && (
+            <div className="rounded-md border p-3">
+              <RecoveryForm matterId={m.id} currency={awarded[0]?.currency ?? settings.baseCurrency} decisions={awarded.map((d) => ({ id: d.id, label: `${fmtDate(d.decided_on)} · ${fmtMoney((d.amount_awarded ?? 0) + (d.costs_awarded ?? 0), d.currency)}` }))} />
+            </div>
+          )}
+        </Card>
+      )}
+
+      <Card title={`Correspondence · ${letters.length}`} actions={<Link href="/legal/correspondence" className="text-xs underline">Mail register</Link>}>
+        <ul className="mb-3 divide-y text-sm">
+          {letters.map((l) => {
+            const rs = replyState(l.response_due, letterWaiting(l.status), today);
+            return (
+              <li key={l.id} className="flex flex-wrap justify-between gap-2 py-1.5">
+                <Link href={`/legal/correspondence/${l.id}`} className="hover:underline">{l.ref} · {l.direction === "incoming" ? "from" : "to"} {l.correspondent} — {l.subject}</Link>
+                <span className={`text-xs ${REPLY_STATE_TONE[rs]}`}>{fmtDate(l.logged_on)} · {LETTER_STATUS_LABEL[l.status]}{l.response_due && letterWaiting(l.status) ? ` · reply by ${fmtDate(l.response_due)}` : ""}</span>
+              </li>
+            );
+          })}
+          {letters.length === 0 && <li className="py-1.5 text-muted-foreground">No letter registered on this matter.</li>}
+        </ul>
+        {canEdit && (
+          <details>
+            <summary className="cursor-pointer text-sm underline">Register a letter on this matter</summary>
+            <div className="mt-3"><LetterForm people={members.map((x) => ({ id: x.id, name: x.name }))} me={access.userId} link={{ matterId: m.id, label: m.ref }} /></div>
+          </details>
+        )}
+      </Card>
 
       <Card title={`Tasks · ${openTasks.length} open`}>
         <ul className="mb-3 divide-y text-sm">
@@ -305,7 +408,19 @@ export default async function MatterPage({ params }: { params: Promise<{ id: str
               Closed {fmtDateTime(m.closures[0].at)} by {m.closures[0].actor_name}{m.closures[0].exception ? " as an approved exception" : ""} — {m.closures[0].reason}
             </p>
           )}
+          <p className="mb-3 text-sm">Outcome: <strong>{OUTCOME_LABEL[m.outcome ?? "not_recorded"]}</strong></p>
           {canApprove ? <ReopenForm matterId={m.id} /> : <p className="text-xs text-muted-foreground">Reopening needs a Legal Manager&apos;s approval.</p>}
+        </Card>
+      )}
+
+      {canLesson && (
+        <Card title="Lesson learned">
+          <LessonForm
+            categories={settings.categories}
+            from={{ matterId: m.id, label: m.ref }}
+            initial={{ title: m.title, category: m.category, matter_type: m.matter_type, outcome: m.outcome ?? "" }}
+          />
+          <p className="mt-2 text-xs text-muted-foreground">Saved as a draft; a knowledge manager publishes it in <Link href="/legal/knowledge" className="underline">Knowledge</Link>.</p>
         </Card>
       )}
 

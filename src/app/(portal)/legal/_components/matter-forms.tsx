@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { INSTITUTIONS, OUTCOME_LABEL } from "@/lib/legal/registers";
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
@@ -209,9 +210,12 @@ export function ReviewButton({ matterId }: { matterId: string }) {
   );
 }
 
+const CLOSE_OUTCOMES = Object.fromEntries(Object.entries(OUTCOME_LABEL).filter(([k]) => k !== "not_recorded"));
+
 export function CloseForm({ matterId, openTasks, pendingProceedings, canException }: { matterId: string; openTasks: number; pendingProceedings: number; canException: boolean }) {
   const [list, setList] = useState<Record<string, boolean>>({});
   const [reason, setReason] = useState("");
+  const [outcome, setOutcome] = useState("");
   const { pending, error, run } = useRun();
   const check = closureCheck({ checklist: list, openTasks, pendingProceedings });
   return (
@@ -228,14 +232,17 @@ export function CloseForm({ matterId, openTasks, pendingProceedings, canExceptio
           </li>
         ))}
       </ul>
-      <label className={label}>Closure reason (recorded)<input value={reason} onChange={(e) => setReason(e.target.value)} className={field} /></label>
+      <div className="grid gap-2 md:grid-cols-3">
+        <label className={label}>Outcome of the case<Select value={outcome} onChange={setOutcome} options={CLOSE_OUTCOMES} empty="Choose…" /></label>
+        <label className={`${label} md:col-span-2`}>Closure reason (recorded)<input value={reason} onChange={(e) => setReason(e.target.value)} className={field} /></label>
+      </div>
       {!check.complete && (
         <p className="text-xs text-muted-foreground">
           {canException ? "Not everything is resolved: closing now is recorded as an approved exception under your authority." : "Closing is blocked until every item is resolved. A Legal Manager can close it as an approved exception."}
         </p>
       )}
       <div className="flex items-center gap-3">
-        <Button type="button" variant={check.complete ? "default" : "outline"} disabled={!check.complete && !canException} onClick={() => run(() => closeMatter(matterId, list, reason))}>
+        <Button type="button" variant={check.complete ? "default" : "outline"} disabled={!check.complete && !canException} onClick={() => run(() => closeMatter(matterId, list, reason, outcome))}>
           {check.complete ? "Close matter" : "Close as approved exception"}
         </Button>
         <Err e={error} />
@@ -295,7 +302,7 @@ export function RemoveButton({ table, id, matterId, what }: { table: "legal_matt
 }
 
 export function ProceedingForm({ matterId, parents, courts }: { matterId: string; parents: { id: string; label: string }[]; courts: string[] }) {
-  const blank: ProceedingInput = { parentId: "", kind: "first_instance", court: "", jurisdiction: "", caseNumber: "", filedDate: "", ourRole: "defendant", notes: "", tribunal: "", seat: "" };
+  const blank: ProceedingInput = { parentId: "", kind: "first_instance", court: "", jurisdiction: "", caseNumber: "", filedDate: "", ourRole: "defendant", notes: "", tribunal: "", seat: "", institution: "", rules: "", language: "" };
   const [v, setV] = useState<ProceedingInput>(blank);
   const { pending, error, run } = useRun();
   const set = (k: keyof ProceedingInput) => (x: string) => setV((o) => ({ ...o, [k]: x }));
@@ -318,6 +325,13 @@ export function ProceedingForm({ matterId, parents, courts }: { matterId: string
           <>
             <label className={`${label} md:col-span-2`}>Tribunal (arbitrators, institution)<input value={v.tribunal ?? ""} onChange={(e) => set("tribunal")(e.target.value)} className={field} placeholder="e.g. CCJA — sole arbitrator X" /></label>
             <label className={label}>Seat<input value={v.seat ?? ""} onChange={(e) => set("seat")(e.target.value)} className={field} placeholder="e.g. Abidjan" /></label>
+            <label className={label}>
+              Institution
+              <input list="legal-institutions" value={v.institution ?? ""} onChange={(e) => set("institution")(e.target.value)} className={field} />
+              <datalist id="legal-institutions">{INSTITUTIONS.map((c) => <option key={c} value={c} />)}</datalist>
+            </label>
+            <label className={label}>Rules<input value={v.rules ?? ""} onChange={(e) => set("rules")(e.target.value)} className={field} placeholder="e.g. CCJA Arbitration Rules 2017" /></label>
+            <label className={label}>Language<input value={v.language ?? ""} onChange={(e) => set("language")(e.target.value)} className={field} placeholder="e.g. French" /></label>
           </>
         )}
       </div>

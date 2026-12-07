@@ -13,7 +13,7 @@ async function sha256Hex(file: File): Promise<string> {
 }
 
 /** Attach a file to a request, corporate record or library item. */
-export function FileUpload({ container, id, label = "Attach a file" }: { container: "advice" | "corporate" | "library"; id: string; label?: string }) {
+export function FileUpload({ container, id, label = "Attach a file" }: { container: "advice" | "corporate" | "library" | "claim" | "correspondence"; id: string; label?: string }) {
   const router = useRouter();
   const input = useRef<HTMLInputElement>(null);
   const [step, setStep] = useState<string | null>(null);
