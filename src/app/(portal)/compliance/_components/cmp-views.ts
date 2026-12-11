@@ -1,0 +1,33 @@
+// MyCompliance menus (side panel and tab bar): each item appears only when the
+// user's MyCompliance grants open that page (the same checks the page makes).
+
+import type { CmpCap, CmpLevel } from "@/lib/compliance/access";
+
+export interface CmpNavItem {
+  key: string;
+  label: string;
+  icon: string; // lucide-react name
+  href: string;
+  section?: string;
+  matchPrefix?: boolean;
+}
+
+export const MENU_CAPS = ["obligations.view", "obligations.edit", "sources.view", "evidence.verify", "reports.view", "access.manage", "log.view"] as const satisfies readonly CmpCap[];
+export type CmpMenuLevels = Record<(typeof MENU_CAPS)[number], CmpLevel>;
+
+export function complianceSubmenu(l: CmpMenuLevels): CmpNavItem[] {
+  const has = (k: keyof CmpMenuLevels) => l[k] !== "none";
+  const items: CmpNavItem[] = [];
+  if (has("obligations.view") || has("reports.view")) items.push({ section: "Assurance & monitoring", key: "overview", label: "Overview", icon: "LayoutDashboard", href: "/compliance" });
+  if (has("obligations.view")) {
+    items.push(
+      { section: "Assurance & monitoring", key: "calendar", label: "Calendar & deadlines", icon: "CalendarClock", href: "/compliance/calendar", matchPrefix: true },
+      { section: "Regulatory & contractual", key: "obligations", label: "Obligations register", icon: "ListChecks", href: "/compliance/obligations", matchPrefix: true },
+    );
+  }
+  if (has("obligations.edit")) items.push({ section: "Regulatory & contractual", key: "obligation-new", label: "New obligation", icon: "Plus", href: "/compliance/obligations/new" });
+  if (has("sources.view")) items.push({ section: "Regulatory & contractual", key: "sources", label: "Legal & regulatory register", icon: "BookOpenText", href: "/compliance/sources", matchPrefix: true });
+  if (l["access.manage"] === "all") items.push({ section: "Administration", key: "access", label: "Access & settings", icon: "KeyRound", href: "/compliance/access" });
+  if (l["log.view"] === "all") items.push({ section: "Administration", key: "trail", label: "Audit trail", icon: "History", href: "/compliance/trail" });
+  return items;
+}

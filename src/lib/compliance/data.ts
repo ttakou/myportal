@@ -1,0 +1,321 @@
+import "server-only";
+import { createClient } from "@/lib/supabase/server";
+
+/**
+ * MyCompliance loaders. Every read runs as the signed-in user: the database
+ * returns only what the user's grants and departments allow.
+ */
+
+type Row = Record<string, any>;
+const one = (x: unknown) => (Array.isArray(x) ? x[0] : x) as Row | null;
+const personName = (p: unknown) => {
+  const r = one(p);
+  return r ? String(r.full_name || r.email || "—") : "—";
+};
+const num = (v: unknown) => (v == null ? null : Number(v));
+const isUuid = (s: string) => /^[0-9a-f-]{36}$/i.test(s);
+
+export interface CmpSettings {
+  departments: string[];
+  categories: string[];
+  entities: string[];
+  assets: string[];
+  reminderDays: number[];
+  dueSoonDays: number;
+  horizonMonths: number;
+}
+
+export async function getSettings(): Promise<CmpSettings> {
+  const supabase = createClient();
+  const { data } = await supabase.from("cmp_settings").select("*").maybeSingle();
+  return {
+    departments: (data?.departments as string[]) ?? [],
+    categories: (data?.categories as string[]) ?? [],
+    entities: (data?.entities as string[]) ?? [],
+    assets: (data?.assets as string[]) ?? [],
+    reminderDays: (data?.reminder_days as number[]) ?? [90, 60, 30, 15, 7, 3, 1],
+    dueSoonDays: (data?.due_soon_days as number) ?? 30,
+    horizonMonths: (data?.horizon_months as number) ?? 12,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Sources
+// ---------------------------------------------------------------------------
+export interface Source {
+  id: string; ref: string; source_type: string; title: string; jurisdiction: string | null; authority: string | null; citation: string | null;
+  version_label: string; effective_date: string | null; status: string; supersedes_id: string | null; applicability: string;
+  interpretation: string | null; validated_by_name: string | null; validated_at: string | null; summary: string | null; created_at: string;
+}
+export interface Clause { id: string; source_id: string; clause_ref: string; text: string | null; summary: string | null }
+
+const SOURCE_COLUMNS = "*, v:profiles!cmp_sources_validated_by_fkey(full_name, email)";
+const toSource = (r: Row): Source => ({ ...(r as Source), validated_by_name: r.v ? personName(r.v) : null });
+
+export async function listSources(): Promise<Source[]> {
+  const supabase = createClient();
+  const { data } = await supabase.from("cmp_sources").select(SOURCE_COLUMNS).order("status").order("title").limit(5000);
+  return ((data ?? []) as Row[]).map(toSource);
+}
+
+export async function getSource(id: string): Promise<(Source & { clauses: (Clause & { obligations: { id: string; ref: string; title: string; status: string }[] })[] }) | null> {
+  if (!isUuid(id)) return null;
+  const supabase = createClient();
+  const { data } = await supabase.from("cmp_sources").select(SOURCE_COLUMNS).eq("id", id).maybeSingle();
+  if (!data) return null;
+  const { data: cl } = await supabase
+    .from("cmp_source_clauses")
+    .select("id, source_id, clause_ref, text, summary, links:cmp_obligation_clauses(obligation:cmp_obligations(id, ref, title, status))")
+    .eq("source_id", id)
+    .order("clause_ref");
+  return {
+    ...toSource(data as Row),
+    clauses: ((cl ?? []) as Row[]).map((c) => ({
+      ...(c as Clause),
+      obligations: ((c.links ?? []) as Row[]).map((l) => one(l.obligation)).filter(Boolean) as { id: string; ref: string; title: string; status: string }[],
+    })),
+  };
+}
+
+/** Clauses of current sources, for linking to an obligation. */
+export async function listClauseOptions(): Promise<{ id: string; label: string; validated: boolean }[]> {
+  const supabase = createClient();
+  const { data } = await supabase
+    .from("cmp_source_clauses")
+    .select("id, clause_ref, source:cmp_sources(ref, title, status, applicability, validated_at)")
+    .order("clause_ref")
+    .limit(5000);
+  return ((data ?? []) as Row[])
+    .map((c) => ({ c, s: one(c.source) }))
+    .filter(({ s }) => s && s.status === "current")
+    .map(({ c, s }) => ({
+      id: String(c.id),
+      label: `${s!.ref} · ${s!.title} — ${c.clause_ref}`,
+      validated: !!s!.validated_at && ["applicable", "partially_applicable"].includes(String(s!.applicability)),
+    }))
+    .sort((a, b) => a.label.localeCompare(b.label));
+}
+
+// ---------------------------------------------------------------------------
+// Obligations
+// ---------------------------------------------------------------------------
+export interface Obligation {
+  id: string; ref: string; title: string; description: string | null; category: string; entity: string | null; asset: string | null;
+  department: string; authority: string | null; owner_id: string | null; deputy_id: string | null; reviewer_id: string | null;
+  owner_name: string | null; deputy_name: string | null; reviewer_name: string | null;
+  frequency: string; first_due: string | null; effective_from: string | null; effective_to: string | null; evidence_criteria: string | null;
+  severity: string; mandatory: boolean; exposure_amount: number | null; exposure_currency: string | null; status: string; version: number;
+  approved_by_name: string | null; approved_at: string | null; review_required: boolean; review_reason: string | null; status_reason: string | null;
+  created_by: string | null; created_at: string; updated_at: string;
+}
+
+const OBL_COLUMNS =
+  "*, o:profiles!cmp_obligations_owner_id_fkey(full_name, email), d:profiles!cmp_obligations_deputy_id_fkey(full_name, email), r:profiles!cmp_obligations_reviewer_id_fkey(full_name, email), a:profiles!cmp_obligations_approved_by_fkey(full_name, email)";
+const toObligation = (x: Row): Obligation => ({
+  ...(x as Obligation),
+  exposure_amount: num(x.exposure_amount),
+  owner_name: x.o ? personName(x.o) : null,
+  deputy_name: x.d ? personName(x.d) : null,
+  reviewer_name: x.r ? personName(x.r) : null,
+  approved_by_name: x.a ? personName(x.a) : null,
+});
+
+export async function listObligations(): Promise<Obligation[]> {
+  const supabase = createClient();
+  const { data } = await supabase.from("cmp_obligations").select(OBL_COLUMNS).order("ref", { ascending: false }).limit(5000);
+  return ((data ?? []) as Row[]).map(toObligation);
+}
+
+export interface Occurrence {
+  id: string; obligation_id: string; version: number; period_key: string; period_label: string; original_due: string; due_date: string;
+  status: string; completed_on: string | null; completed_late: boolean | null; verified_by_name: string | null; verified_at: string | null; note: string | null;
+}
+
+export interface ObligationDetail extends Obligation {
+  clauses: { link_id: string; clause_id: string; clause_ref: string; text: string | null; source_id: string; source_ref: string; source_title: string; source_status: string; validated: boolean }[];
+  versions: { version: number; approved_at: string; approved_by_name: string | null }[];
+  occurrences: Occurrence[];
+}
+
+export async function getObligation(id: string): Promise<ObligationDetail | null> {
+  if (!isUuid(id)) return null;
+  const supabase = createClient();
+  const { data } = await supabase.from("cmp_obligations").select(OBL_COLUMNS).eq("id", id).maybeSingle();
+  if (!data) return null;
+  const [cl, ve, oc] = await Promise.all([
+    supabase.from("cmp_obligation_clauses").select("id, clause:cmp_source_clauses(id, clause_ref, text, source:cmp_sources(id, ref, title, status, applicability, validated_at))").eq("obligation_id", id),
+    supabase.from("cmp_obligation_versions").select("version, approved_at, a:profiles!cmp_obligation_versions_approved_by_fkey(full_name, email)").eq("obligation_id", id).order("version", { ascending: false }),
+    supabase.from("cmp_occurrences").select("*, v:profiles!cmp_occurrences_verified_by_fkey(full_name, email)").eq("obligation_id", id).order("original_due"),
+  ]);
+  return {
+    ...toObligation(data as Row),
+    clauses: ((cl.data ?? []) as Row[]).map((l) => {
+      const c = one(l.clause) ?? {};
+      const s = one(c.source) ?? {};
+      return {
+        link_id: String(l.id),
+        clause_id: String(c.id),
+        clause_ref: String(c.clause_ref ?? ""),
+        text: (c.text as string) ?? null,
+        source_id: String(s.id ?? ""),
+        source_ref: String(s.ref ?? ""),
+        source_title: String(s.title ?? ""),
+        source_status: String(s.status ?? ""),
+        validated: !!s.validated_at && ["applicable", "partially_applicable"].includes(String(s.applicability)),
+      };
+    }),
+    versions: ((ve.data ?? []) as Row[]).map((v) => ({ version: Number(v.version), approved_at: String(v.approved_at), approved_by_name: v.a ? personName(v.a) : null })),
+    occurrences: ((oc.data ?? []) as Row[]).map((o) => ({ ...(o as Occurrence), verified_by_name: o.v ? personName(o.v) : null })),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Occurrences (calendar, workspace)
+// ---------------------------------------------------------------------------
+export interface OccurrenceRow extends Occurrence {
+  obligation_ref: string; obligation_title: string; department: string; severity: string; category: string;
+  owner_id: string | null; deputy_id: string | null; reviewer_id: string | null; owner_name: string | null;
+}
+
+export async function listOccurrences(f: { from?: string; to?: string } = {}): Promise<OccurrenceRow[]> {
+  const supabase = createClient();
+  let q = supabase
+    .from("cmp_occurrences")
+    .select("*, v:profiles!cmp_occurrences_verified_by_fkey(full_name, email), ob:cmp_obligations!inner(ref, title, department, severity, category, owner_id, deputy_id, reviewer_id, status, o:profiles!cmp_obligations_owner_id_fkey(full_name, email))")
+    .order("due_date")
+    .limit(10000);
+  if (f.from) q = q.gte("due_date", f.from);
+  if (f.to) q = q.lte("due_date", f.to);
+  const { data } = await q;
+  return ((data ?? []) as Row[]).map((o) => {
+    const ob = one(o.ob) ?? {};
+    return {
+      ...(o as Occurrence),
+      verified_by_name: o.v ? personName(o.v) : null,
+      obligation_ref: String(ob.ref ?? ""),
+      obligation_title: String(ob.title ?? ""),
+      department: String(ob.department ?? ""),
+      severity: String(ob.severity ?? "medium"),
+      category: String(ob.category ?? ""),
+      owner_id: (ob.owner_id as string) ?? null,
+      deputy_id: (ob.deputy_id as string) ?? null,
+      reviewer_id: (ob.reviewer_id as string) ?? null,
+      owner_name: ob.o ? personName(ob.o) : null,
+    };
+  });
+}
+
+export interface CmpFile { id: string; kind: "file" | "link"; original_filename: string | null; size_bytes: number | null; sha256: string | null; link_url: string | null; reference: string | null; uploaded_by_name: string; uploaded_at: string }
+export interface Submission {
+  id: string; note: string | null; status: string; submitted_by: string; submitted_by_name: string; submitted_at: string;
+  decided_by_name: string | null; decided_at: string | null; decision_reason: string | null; files: CmpFile[];
+}
+
+export async function getOccurrence(id: string): Promise<(OccurrenceRow & { obligation: Obligation; submissions: Submission[] }) | null> {
+  if (!isUuid(id)) return null;
+  const supabase = createClient();
+  const { data } = await supabase.from("cmp_occurrences").select("*, v:profiles!cmp_occurrences_verified_by_fkey(full_name, email)").eq("id", id).maybeSingle();
+  if (!data) return null;
+  const [{ data: ob }, { data: subs }] = await Promise.all([
+    supabase.from("cmp_obligations").select(OBL_COLUMNS).eq("id", data.obligation_id).maybeSingle(),
+    supabase
+      .from("cmp_submissions")
+      .select("*, s:profiles!cmp_submissions_submitted_by_fkey(full_name, email), d:profiles!cmp_submissions_decided_by_fkey(full_name, email)")
+      .eq("occurrence_id", id)
+      .order("submitted_at", { ascending: false }),
+  ]);
+  if (!ob) return null;
+  const subIds = ((subs ?? []) as Row[]).map((s) => String(s.id));
+  const files = subIds.length ? await listFiles("submission", subIds) : [];
+  const o = toObligation(ob as Row);
+  return {
+    ...(data as Occurrence),
+    verified_by_name: data.v ? personName(data.v) : null,
+    obligation_ref: o.ref,
+    obligation_title: o.title,
+    department: o.department,
+    severity: o.severity,
+    category: o.category,
+    owner_id: o.owner_id,
+    deputy_id: o.deputy_id,
+    reviewer_id: o.reviewer_id,
+    owner_name: o.owner_name,
+    obligation: o,
+    submissions: ((subs ?? []) as Row[]).map((s) => ({
+      ...(s as Submission),
+      submitted_by_name: personName(s.s),
+      decided_by_name: s.d ? personName(s.d) : null,
+      files: files.filter((f) => f.container_id === s.id),
+    })),
+  };
+}
+
+export async function listFiles(container: "submission" | "source", ids: string[]): Promise<(CmpFile & { container_id: string })[]> {
+  if (!ids.length) return [];
+  const supabase = createClient();
+  const { data } = await supabase
+    .from("cmp_files")
+    .select("id, container_id, kind, original_filename, size_bytes, sha256, link_url, reference, uploaded_at, u:profiles!cmp_files_uploaded_by_fkey(full_name, email)")
+    .eq("container", container)
+    .in("container_id", ids)
+    .order("uploaded_at");
+  return ((data ?? []) as Row[]).map((f) => ({ ...(f as CmpFile & { container_id: string }), size_bytes: num(f.size_bytes), uploaded_by_name: personName(f.u) }));
+}
+
+// ---------------------------------------------------------------------------
+// People, access list, trail
+// ---------------------------------------------------------------------------
+export interface Member { id: string; name: string; roles: string[]; departments: string[] }
+
+export async function listMembers(): Promise<Member[]> {
+  const supabase = createClient();
+  const { data } = await supabase.rpc("cmp_list_members");
+  return ((data ?? []) as Row[]).map((r) => ({ id: String(r.profile_id), name: String(r.name), roles: (r.roles as string[]) ?? [], departments: (r.departments as string[]) ?? [] }));
+}
+
+export async function listPeople(): Promise<{ id: string; name: string; department: string | null }[]> {
+  const supabase = createClient();
+  const { data } = await supabase.from("profiles").select("id, full_name, email, department").eq("is_active", true).order("full_name").limit(5000);
+  return ((data ?? []) as Row[]).map((p) => ({ id: String(p.id), name: String(p.full_name || p.email || "—"), department: (p.department as string | null) ?? null }));
+}
+
+export interface CmpRole { key: string; name: string; description: string | null; permissions: Record<string, string>; is_system: boolean; requires_mfa: boolean }
+export interface CmpGrantRow { id: string; profile_id: string; name: string; role_key: string; departments: string[]; valid_until: string | null; note: string | null; granted_at: string; granted_by_name: string | null; revoked_at: string | null }
+
+export async function getAccessAdmin(): Promise<{ roles: CmpRole[]; grants: CmpGrantRow[] }> {
+  const supabase = createClient();
+  const [r, g] = await Promise.all([
+    supabase.from("cmp_roles").select("key, name, description, permissions, is_system, requires_mfa").order("is_system", { ascending: false }).order("name"),
+    supabase
+      .from("cmp_access")
+      .select("id, profile_id, role_key, departments, valid_until, note, granted_at, revoked_at, p:profiles!cmp_access_profile_id_fkey(full_name, email), g:profiles!cmp_access_granted_by_fkey(full_name, email)")
+      .order("granted_at", { ascending: false }),
+  ]);
+  return {
+    roles: (r.data ?? []) as CmpRole[],
+    grants: ((g.data ?? []) as Row[]).map((x) => ({ ...(x as CmpGrantRow), name: personName(x.p), granted_by_name: x.g ? personName(x.g) : null })),
+  };
+}
+
+export interface TrailEntry { id: number; at: string; actor: string; event: string; entity: string; entity_id: string | null; ref: string | null; detail: string | null; before: Row | null; after: Row | null }
+export const TRAIL_PAGE = 100;
+
+export async function getTrail(f: { event?: string; entity?: string; q?: string; page?: number }): Promise<{ rows: TrailEntry[]; more: boolean }> {
+  const supabase = createClient();
+  const page = Math.max(0, f.page ?? 0);
+  let q = supabase
+    .from("cmp_audit_events")
+    .select("id, at, actor_id, event, entity, entity_id, ref, detail, before, after")
+    .order("at", { ascending: false })
+    .order("id", { ascending: false })
+    .range(page * TRAIL_PAGE, page * TRAIL_PAGE + TRAIL_PAGE);
+  if (f.event) q = q.eq("event", f.event);
+  if (f.entity) q = q.eq("entity", f.entity);
+  if (f.q) q = q.or(`ref.ilike.%${f.q.replace(/[%,()]/g, "")}%,detail.ilike.%${f.q.replace(/[%,()]/g, "")}%`);
+  const { data } = await q;
+  const ids = [...new Set(((data ?? []) as Row[]).map((r) => r.actor_id).filter(Boolean) as string[])];
+  const { data: people } = ids.length ? await supabase.from("profiles").select("id, full_name, email").in("id", ids) : { data: [] as Row[] };
+  const nameOf = new Map(((people ?? []) as Row[]).map((p) => [String(p.id), String(p.full_name || p.email || "—")]));
+  const rows = ((data ?? []) as Row[]).map((r) => ({ ...(r as TrailEntry), actor: r.actor_id ? nameOf.get(String(r.actor_id)) ?? "Unknown user" : "System" }));
+  return { rows: rows.slice(0, TRAIL_PAGE), more: rows.length > TRAIL_PAGE };
+}
