@@ -187,7 +187,7 @@ async function sha256Hex(file: File): Promise<string> {
   return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-export function FileAttach({ container, id, back, text = "Attach a document" }: { container: "permit" | "exception" | "commitment" | "contract"; id: string; back: string; text?: string }) {
+export function FileAttach({ container, id, back, text = "Attach a document" }: { container: "permit" | "exception" | "commitment" | "contract" | "register"; id: string; back: string; text?: string }) {
   const router = useRouter();
   const input = useRef<HTMLInputElement>(null);
   const [step, setStep] = useState<string | null>(null);
@@ -229,7 +229,7 @@ export function FileAttach({ container, id, back, text = "Attach a document" }: 
 // ---------------------------------------------------------------------------
 // Non-compliance
 // ---------------------------------------------------------------------------
-export function ExceptionForm({ context, people, departments }: { context?: { occurrenceId?: string; obligationId?: string; permitId?: string; label: string; department?: string; severity?: string }; people: Person[]; departments: string[] }) {
+export function ExceptionForm({ context, people, departments }: { context?: { occurrenceId?: string; obligationId?: string; permitId?: string; registerItemId?: string; label: string; department?: string; severity?: string }; people: Person[]; departments: string[] }) {
   const blank = { title: "", description: "", severity: context?.severity ?? "medium", detected_on: new Date().toISOString().slice(0, 10), department: context?.department ?? departments[0] ?? "", owner_id: "", due_date: "", containment: "", potential_impact: "", exposure_amount: "", exposure_currency: "XAF" };
   const [v, setV] = useState<Record<string, string>>(blank);
   const { pending, msg, run, router } = useRun();
@@ -254,7 +254,7 @@ export function ExceptionForm({ context, people, departments }: { context?: { oc
       />
       <div className="grid gap-2 md:grid-cols-2"><PersonPick v={v} setV={setV} k="owner_id" text="Owner of the remediation (defaults to the obligation owner)" people={people} /></div>
       <div className="flex items-center gap-3">
-        <Button type="button" onClick={() => run(() => createException({ ...v, occurrence_id: context?.occurrenceId, obligation_id: context?.obligationId, permit_id: context?.permitId }), (r) => "id" in r && r.id && router.push(`/compliance/exceptions/${r.id}`))}>Record non-compliance</Button>
+        <Button type="button" onClick={() => run(() => createException({ ...v, occurrence_id: context?.occurrenceId, obligation_id: context?.obligationId, permit_id: context?.permitId, register_item_id: context?.registerItemId }), (r) => "id" in r && r.id && router.push(`/compliance/exceptions/${r.id}`))}>Record non-compliance</Button>
         <Err e={msg} />
       </div>
       <p className="text-xs text-muted-foreground">A critical non-compliance is escalated to executive management at once. The breach stays on record after remediation.</p>

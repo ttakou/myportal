@@ -23,6 +23,7 @@ const ENTITIES: Record<string, string> = {
   cmp_contracts: "PSC / contract",
   cmp_commitments: "PSC commitment",
   cmp_report_schedules: "Report schedule",
+  cmp_register_items: "Register item",
   reports: "Reports & exports",
   cmp_access: "Access grant",
   cmp_roles: "Role",

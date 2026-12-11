@@ -12,7 +12,7 @@ export interface CmpNavItem {
   matchPrefix?: boolean;
 }
 
-export const MENU_CAPS = ["obligations.view", "obligations.edit", "sources.view", "evidence.verify", "psc.view", "reports.view", "access.manage", "log.view"] as const satisfies readonly CmpCap[];
+export const MENU_CAPS = ["obligations.view", "obligations.edit", "sources.view", "evidence.verify", "psc.view", "domain.jv", "domain.finance", "domain.hse", "domain.third_party", "domain.equipment", "reports.view", "access.manage", "log.view"] as const satisfies readonly CmpCap[];
 export type CmpMenuLevels = Record<(typeof MENU_CAPS)[number], CmpLevel>;
 
 export function complianceSubmenu(l: CmpMenuLevels): CmpNavItem[] {
@@ -35,6 +35,14 @@ export function complianceSubmenu(l: CmpMenuLevels): CmpNavItem[] {
   }
   if (has("reports.view")) items.push({ section: "Assurance & monitoring", key: "reports", label: "Reports & dashboard", icon: "ChartColumn", href: "/compliance/reports", matchPrefix: true });
   if (has("psc.view")) items.push({ section: "Regulatory & contractual", key: "psc", label: "PSC compliance", icon: "Landmark", href: "/compliance/psc", matchPrefix: true });
+  const domains: [keyof CmpMenuLevels, string, string, string][] = [
+    ["domain.jv", "jv", "Partner & JV", "Handshake"],
+    ["domain.finance", "finance", "Tax, customs & finance", "Receipt"],
+    ["domain.hse", "hse", "HSE & environment", "Leaf"],
+    ["domain.third_party", "third_party", "Third parties & contractors", "Building2"],
+    ["domain.equipment", "equipment", "Equipment & inspections", "Wrench"],
+  ];
+  for (const [cap, key, text, icon] of domains) if (has(cap)) items.push({ section: "Domain compliance", key: `domain-${key}`, label: text, icon, href: `/compliance/domains/${key}`, matchPrefix: true });
   if (has("sources.view")) items.push({ section: "Regulatory & contractual", key: "sources", label: "Legal & regulatory register", icon: "BookOpenText", href: "/compliance/sources", matchPrefix: true });
   if (l["access.manage"] === "all") items.push({ section: "Administration", key: "access", label: "Access & settings", icon: "KeyRound", href: "/compliance/access" });
   if (l["log.view"] === "all") items.push({ section: "Administration", key: "trail", label: "Audit trail", icon: "History", href: "/compliance/trail" });

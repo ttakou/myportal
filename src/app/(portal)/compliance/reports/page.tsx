@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { cmpLog, level, requireCmpCap } from "@/lib/compliance/access";
-import { getKpis, getSettings, listMembers, listReportSchedules } from "@/lib/compliance/data";
+import { getKpis, getRegisterKpis, getSettings, listMembers, listReportSchedules } from "@/lib/compliance/data";
+import { DOMAIN_LABEL, isDomain } from "@/lib/compliance/registers";
 import { describeReportFilter, filterQuery, parseReportFilter, pct, ratio } from "@/lib/compliance/psc";
 import { SEVERITY_LABEL } from "@/lib/compliance/rules";
 import { alertTone, StatTile, type TileTone } from "@/components/ui/stat-tile";
@@ -25,11 +26,12 @@ export default async function Reports({ searchParams }: { searchParams: SP }) {
   const f = parseReportFilter(sp, today);
   const canExport = level(access, "reports.export") !== "none";
   const canSchedule = level(access, "reports.export") === "all";
-  const [k, settings, schedules, members] = await Promise.all([
+  const [k, settings, schedules, members, registers] = await Promise.all([
     getKpis(f),
     getSettings(),
     canSchedule ? listReportSchedules() : Promise.resolve([]),
     canSchedule ? listMembers() : Promise.resolve([]),
+    getRegisterKpis(f.department),
   ]);
   await cmpLog("view", "dashboard", null, null, `Opened reports — ${describeReportFilter(f)}`);
   const q = filterQuery(f);
@@ -121,6 +123,25 @@ export default async function Reports({ searchParams }: { searchParams: SP }) {
           <p className="mt-2 text-xs text-muted-foreground">Actual penalties on non-compliance records detected in the period, by currency (never converted or added across currencies).</p>
         </Card>
       </div>
+
+      {registers.length > 0 && (
+        <Card title="Domain registers (current items)" className="print:break-inside-avoid">
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[640px] text-sm">
+              <thead className="text-left text-xs text-muted-foreground"><tr><th scope="col" className="py-1 font-medium">Domain</th><th scope="col" className="py-1 font-medium">Current</th><th scope="col" className="py-1 font-medium">Overdue</th><th scope="col" className="py-1 font-medium">Expired</th><th scope="col" className="py-1 font-medium">Expiring ≤ 60 d</th><th scope="col" className="py-1 font-medium">Awaiting verification</th><th scope="col" className="py-1 font-medium">Flagged</th></tr></thead>
+              <tbody className="divide-y">
+                {registers.map((d) => (
+                  <tr key={d.domain}>
+                    <td className="py-1.5">{isDomain(d.domain) ? <Link href={`/compliance/domains/${d.domain}`} className="underline">{DOMAIN_LABEL[d.domain]}</Link> : d.domain}</td>
+                    <td>{d.current}</td><td className={d.overdue ? "font-semibold text-red-800" : ""}>{d.overdue}</td><td className={d.expired ? "font-semibold text-red-800" : ""}>{d.expired}</td><td>{d.expiring_60}</td><td>{d.awaiting_verification}</td><td className={d.flagged ? "font-semibold text-amber-800" : ""}>{d.flagged}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="mt-2 text-xs text-muted-foreground">Only the domains and items your access opens; restricted items count only for cleared readers. Filtered by department only.</p>
+        </Card>
+      )}
 
       {canExport && (
         <Card title="Export" className="print:hidden">

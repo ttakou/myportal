@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { cmpLog, getCmpAccess, level } from "@/lib/compliance/access";
-import { getKpis, listCommitments, listExceptions, listObligations, listOccurrences } from "@/lib/compliance/data";
+import { getKpis, listCommitments, listExceptions, listObligations, listOccurrences, listRegisterItems } from "@/lib/compliance/data";
+import { DOMAIN_LABEL, FLAG_LABEL, isDomain, itemFlag, ITEM_FLAG_LABEL, KIND_LABEL, OUTCOME_LABEL, STATUS_LABEL as ITEM_STATUS_LABEL } from "@/lib/compliance/registers";
 import { createClient } from "@/lib/supabase/server";
 import { COMMITMENT_CATEGORY_LABEL, COMMITMENT_STATUS_LABEL, csvDocument, describeReportFilter, parseReportFilter, pct, ratio, type Cell, type ReportFilter } from "@/lib/compliance/psc";
 import { FREQUENCY_LABEL, OBLIGATION_STATUS_LABEL, OCCURRENCE_STATUS_LABEL, SEVERITY_LABEL } from "@/lib/compliance/rules";
@@ -8,7 +9,7 @@ import { EXCEPTION_STATUS_LABEL } from "@/lib/compliance/stage2";
 
 export const dynamic = "force-dynamic";
 
-const TYPES = ["indicators", "activities", "obligations", "exceptions", "commitments"] as const;
+const TYPES = ["indicators", "activities", "obligations", "exceptions", "commitments", "register"] as const;
 type ExportType = (typeof TYPES)[number];
 const notFound = () => new NextResponse("Not found", { status: 404 });
 
@@ -78,6 +79,15 @@ export async function GET(req: NextRequest) {
     title = "Non-compliance register";
     header = ["Ref", "Title", "Detected", "Department", "Severity", "Status", "Obligation", "Permit", "Owner", "Remediation due", "Penalty", "Penalty currency", "Closed"];
     rows = list.map((e) => [e.ref, e.title, e.detected_on, e.department, SEVERITY_LABEL[e.severity] ?? e.severity, EXCEPTION_STATUS_LABEL[e.status] ?? e.status, e.obligation_ref, e.permit_ref, e.owner_name, e.due_date, e.penalty_amount, e.penalty_currency, e.closed_at]);
+  } else if (type === "register") {
+    const domain = req.nextUrl.searchParams.get("domain") ?? "";
+    if (!isDomain(domain) || level(access, `domain.${domain}`) === "none") return notFound();
+    const who = (req.nextUrl.searchParams.get("counterparty") ?? "").trim();
+    // Restricted items are already withheld by row security from readers not cleared for them.
+    const list = (await listRegisterItems(domain)).filter((i) => !["cancelled", "superseded"].includes(i.status) && (!who || i.counterparty === who) && (!f.department || i.department === f.department) && (!f.severity || i.severity === f.severity));
+    title = `${DOMAIN_LABEL[domain]}${who ? ` — ${who}` : ""}`;
+    header = ["Ref", "Type", "Item", "Department", "Counterparty", "Counterparty ref", "Agreement", "Equipment", "Asset", "Period", "Due", "Valid until", "State", "Status", "Review flag", "Outcome", "Amount", "Currency", "Source system", "External ref", "Source as of", "Approval ref", "Owner", "Verified by", "Verified at"];
+    rows = list.map((i) => [i.ref, KIND_LABEL[domain][i.kind] ?? i.kind, i.title, i.department, i.counterparty, i.counterparty_ref, i.agreement, i.equipment_ref, i.asset, i.period_label, i.due_date, i.expiry_date, ITEM_FLAG_LABEL[itemFlag(i, today)], ITEM_STATUS_LABEL[i.status] ?? i.status, i.review_flag ? FLAG_LABEL[i.review_flag] : "", i.outcome ? OUTCOME_LABEL[i.outcome] : "", i.amount, i.currency, i.external_system, i.external_ref, i.external_as_of, i.approval_ref, i.owner_name, i.verified_by_name, i.verified_at]);
   } else {
     if (level(access, "psc.view") === "none") return notFound();
     const list = (await listCommitments()).filter((c) => !f.department || c.department === f.department);
