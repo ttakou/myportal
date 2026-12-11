@@ -30,6 +30,14 @@ export type CmpCap =
   | "domain.equipment"
   | "registers.manage"
   | "registers.restricted"
+  | "directives.view"
+  | "directives.manage"
+  | "lc.view"
+  | "lc.manage"
+  | "lc.validate"
+  | "changes.view"
+  | "changes.manage"
+  | "changes.approve"
   | "reports.view"
   | "reports.export"
   | "escalation.receive"
@@ -54,6 +62,14 @@ export const CMP_CAPS: { cap: CmpCap; label: string }[] = [
   { cap: "domain.equipment", label: "Equipment & inspection register" },
   { cap: "registers.manage", label: "Manage register items: terms, verify, flag, cancel (Assigned = grant departments)" },
   { cap: "registers.restricted", label: "Open restricted register items (partner information)" },
+  { cap: "directives.view", label: "Corporate directives (Assigned = own + grant departments)" },
+  { cap: "directives.manage", label: "Assign and verify directive requirements (Assigned = grant departments)" },
+  { cap: "lc.view", label: "Local content indicators" },
+  { cap: "lc.manage", label: "Define indicators, targets; report figures (Assigned = grant departments)" },
+  { cap: "lc.validate", label: "Validate indicators and approve figures" },
+  { cap: "changes.view", label: "Regulatory change" },
+  { cap: "changes.manage", label: "Assess changes, link obligations, assign and verify actions" },
+  { cap: "changes.approve", label: "Approve closure / non-applicability of a change" },
   { cap: "reports.view", label: "Dashboards (Assigned = own + grant departments)" },
   { cap: "reports.export", label: "Export & report schedules (schedules need All)" },
   { cap: "escalation.receive", label: "Receive critical escalations" },
