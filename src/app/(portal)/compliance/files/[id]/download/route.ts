@@ -15,7 +15,8 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     return notFoundResponse();
   }
   const supabase = createClient();
-  const { data: f } = await supabase.from("cmp_files").select("id, storage_path, original_filename, kind").eq("id", id).maybeSingle();
+  const { data: f } = await supabase.from("cmp_files").select("id, storage_path, original_filename, kind, disposed_at").eq("id", id).maybeSingle();
+  if (f?.disposed_at) return new NextResponse("This file was disposed of after its retention period.", { status: 410 });
   if (!f || f.kind !== "file") {
     await cmpLog("access_denied", "cmp_files", id, null, "Download refused (no access)");
     return notFoundResponse();

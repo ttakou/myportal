@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { cmpLog, level, requireCmpCap } from "@/lib/compliance/access";
-import { getKpis, getRegisterKpis, getSettings, listMembers, listReportSchedules } from "@/lib/compliance/data";
+import { getKpis, getRegisterKpis, getSettings, listMembers, listReportSchedules, listSnapshots } from "@/lib/compliance/data";
 import { DOMAIN_LABEL, isDomain } from "@/lib/compliance/registers";
 import { describeReportFilter, filterQuery, parseReportFilter, pct, ratio } from "@/lib/compliance/psc";
 import { SEVERITY_LABEL } from "@/lib/compliance/rules";
@@ -8,6 +8,7 @@ import { alertTone, StatTile, type TileTone } from "@/components/ui/stat-tile";
 import { Card, fmtDate, fmtDateTime, today as todayIn } from "../_components/ui";
 import { PrintButton } from "../_components/print-button";
 import { ScheduleActions, ScheduleForm } from "../_components/psc-forms";
+import { SnapshotForm } from "../_components/completion-forms";
 
 type SP = Promise<Record<string, string | undefined>>;
 const target = (x: number | null, goal: number, watch: number): TileTone => (x == null ? "info" : x >= goal ? "good" : x >= watch ? "watch" : "bad");
@@ -26,12 +27,14 @@ export default async function Reports({ searchParams }: { searchParams: SP }) {
   const f = parseReportFilter(sp, today);
   const canExport = level(access, "reports.export") !== "none";
   const canSchedule = level(access, "reports.export") === "all";
-  const [k, settings, schedules, members, registers] = await Promise.all([
+  const canVersion = canSchedule && level(access, "reports.view") === "all";
+  const [k, settings, schedules, members, registers, versions] = await Promise.all([
     getKpis(f),
     getSettings(),
     canSchedule ? listReportSchedules() : Promise.resolve([]),
     canSchedule ? listMembers() : Promise.resolve([]),
     getRegisterKpis(f.department),
+    level(access, "reports.view") === "all" ? listSnapshots() : Promise.resolve([]),
   ]);
   await cmpLog("view", "dashboard", null, null, `Opened reports — ${describeReportFilter(f)}`);
   const q = filterQuery(f);
@@ -89,7 +92,7 @@ export default async function Reports({ searchParams }: { searchParams: SP }) {
             <thead className="text-left text-xs text-muted-foreground"><tr><th scope="col" className="py-1 font-medium">Department</th><th scope="col" className="py-1 font-medium">Due</th><th scope="col" className="py-1 font-medium">On time</th><th scope="col" className="py-1 font-medium">Verified</th><th scope="col" className="py-1 font-medium">Overdue</th></tr></thead>
             <tbody className="divide-y">
               {k.by_department.map((d) => (
-                <tr key={d.key ?? "-"}><td className="py-1.5">{d.key ?? "—"}</td><td>{d.due}</td><td>{pct(ratio(d.on_time, d.due))} <span className="text-xs text-muted-foreground">({d.on_time})</span></td><td>{d.verified}</td><td className={d.overdue ? "font-semibold text-red-800" : ""}>{d.overdue}</td></tr>
+                <tr key={d.key ?? "-"}><td className="py-1.5">{d.key ? <Link href={`/compliance/calendar?dept=${encodeURIComponent(d.key)}&view=${d.overdue ? "overdue" : "all"}`} className="underline">{d.key}</Link> : "—"}</td><td>{d.due}</td><td>{pct(ratio(d.on_time, d.due))} <span className="text-xs text-muted-foreground">({d.on_time})</span></td><td>{d.verified}</td><td className={d.overdue ? "font-semibold text-red-800" : ""}>{d.overdue}</td></tr>
               ))}
               {k.by_department.length === 0 && <tr><td colSpan={5} className="py-2 text-muted-foreground">Nothing due in the period.</td></tr>}
             </tbody>
@@ -148,9 +151,26 @@ export default async function Reports({ searchParams }: { searchParams: SP }) {
           <p className="mb-2 text-xs text-muted-foreground">CSV, marked confidential, with the filters on top. Each export is recorded in the audit trail. Lists contain only the records your access opens.</p>
           <div className="flex flex-wrap gap-2 text-sm">
             {[["indicators", "Indicators"], ["activities", "Activities in the period"], ["obligations", "Obligations register"], ["exceptions", "Non-compliance"], ["commitments", "PSC commitments"]].map(([t, l]) => (
-              <a key={t} href={`/compliance/reports/export?type=${t}${q ? `&${q}` : ""}`} className="rounded-md border px-3 py-1.5 hover:bg-muted">{l}</a>
+              <span key={t} className="inline-flex overflow-hidden rounded-md border">
+                <span className="px-3 py-1.5">{l}</span>
+                <a href={`/compliance/reports/export?type=${t}&format=xlsx${q ? `&${q}` : ""}`} className="border-l px-2 py-1.5 hover:bg-muted">Excel</a>
+                <a href={`/compliance/reports/export?type=${t}${q ? `&${q}` : ""}`} className="border-l px-2 py-1.5 hover:bg-muted">CSV</a>
+              </span>
             ))}
           </div>
+        </Card>
+      )}
+
+      {(canVersion || versions.length > 0) && (
+        <Card title={`Report versions · ${versions.length}`} className="print:hidden">
+          <p className="mb-2 text-xs text-muted-foreground">A version freezes these figures as computed now (organisation-wide). It is approved by someone other than its author and never changes afterwards.</p>
+          <ul className="mb-3 divide-y text-sm">
+            {versions.map((s) => (
+              <li key={s.id} className="py-1.5"><Link href={`/compliance/reports/versions/${s.id}`} className="font-medium hover:underline">{s.ref} · {s.title}</Link> <span className="text-xs text-muted-foreground">· {s.status} · {fmtDateTime(s.created_at)} by {s.created_by_name}{s.approved_by_name ? ` · approved by ${s.approved_by_name}` : ""}</span></li>
+            ))}
+            {versions.length === 0 && <li className="py-1.5 text-muted-foreground">None.</li>}
+          </ul>
+          {canVersion && <SnapshotForm filters={Object.fromEntries(Object.entries(f).map(([a, b]) => [a, b ?? ""]))} />}
         </Card>
       )}
 

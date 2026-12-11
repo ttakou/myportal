@@ -6,6 +6,7 @@ import { DOMAIN_INTRO, DOMAIN_LABEL, DOMAIN_WORDS, FLAG_LABEL, isDomain, ITEM_FL
 import { alertTone, StatTile } from "@/components/ui/stat-tile";
 import { Card, fmtDate, SeverityBadge, today as todayIn } from "../../_components/ui";
 import { RegisterItemForm } from "../../_components/register-forms";
+import { RegisterImport } from "../../_components/completion-forms";
 
 type SP = Promise<{ view?: string; q?: string; who?: string; kind?: string }>;
 
@@ -122,6 +123,12 @@ export default async function DomainRegister({ params, searchParams }: { params:
           </table>
         </div>
       </Card>
+
+      {canManage && (
+        <Card title="Import from CSV (new items or status updates)">
+          <RegisterImport domain={domain} kinds={Object.keys(KIND_LABEL[domain])} />
+        </Card>
+      )}
 
       {canManage && departments.length > 0 && (
         <Card title="Register an item">

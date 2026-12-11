@@ -5,6 +5,7 @@ import { permitFlag } from "@/lib/compliance/stage2";
 import { computeKpis, deadlineFlag, openStatus } from "@/lib/compliance/rules";
 import { alertTone, StatTile, type TileTone } from "@/components/ui/stat-tile";
 import { Card, Flag, fmtDate, OccurrenceStatus, SeverityBadge, today as todayIn } from "./_components/ui";
+import { AreaTiles } from "./_components/area-tiles";
 
 const pct = (x: number | null) => (x == null ? "—" : `${Math.round(x * 100)}%`);
 const target = (x: number | null, goal: number, watch: number): TileTone => (x == null ? "info" : x >= goal ? "good" : x >= watch ? "watch" : "bad");
@@ -61,6 +62,7 @@ export default async function ComplianceOverview() {
           Obligations and activities you are allowed to see, as of {fmtDate(today)}. Ratios use the activities due so far ({k.due}); lateness is measured against the original approved deadline.
         </p>
       </div>
+      <AreaTiles access={access} today={today} />
       {seesObligations ? (
         <>
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-6">
@@ -119,7 +121,7 @@ export default async function ComplianceOverview() {
         </>
       ) : (
         <Card title="Indicators">
-          <p className="text-sm text-muted-foreground">Your role shows aggregated indicators only; the executive dashboard arrives with the reporting stage.</p>
+          <p className="text-sm text-muted-foreground">Your role shows aggregated indicators: open the <Link href="/compliance/reports" className="underline">reports &amp; dashboard</Link>.</p>
         </Card>
       )}
       <p className="text-xs text-muted-foreground">Open activities: {open.length} · <OccurrenceStatus s="submitted" /> {occurrences.filter((o) => o.status === "submitted").length}</p>

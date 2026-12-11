@@ -26,6 +26,11 @@ export async function middleware(request: NextRequest) {
   if (pathname.startsWith("/api/cron/")) {
     return NextResponse.next();
   }
+  // Calendar clients (Outlook) subscribe without a session: the MyCompliance
+  // feed authenticates by its own secret link and returns references only.
+  if (pathname.startsWith("/api/compliance/calendar/")) {
+    return NextResponse.next();
+  }
 
   // Always refresh the session so server components see a valid token.
   const { supabase, supabaseResponse } = createMiddlewareClient(request);

@@ -1163,3 +1163,19 @@ create policy cmp_cor_update on public.cmp_correspondence for update to authenti
 
 create policy cmp_rps_select on public.cmp_report_snapshots for select to authenticated
   using (tenant_id = public.current_tenant_id() and public.cmp_is_member() and (public.cmp_level('reports.view') = 'all' or created_by = (select auth.uid())));
+
+-- Files stay immutable except the records fields (hold, disposal), changed only
+-- through cmp_file_hold / cmp_file_dispose; rows are never deleted.
+create or replace function public.cmp_files_locked() returns trigger
+language plpgsql as $$
+begin
+  if tg_op = 'DELETE' then raise exception 'MyCompliance history cannot be changed or deleted.'; end if;
+  if coalesce(current_setting('cmp.transition', true), '') = 'on'
+     and (new.id, new.tenant_id, new.container, new.container_id, new.kind, new.storage_path, new.original_filename, new.mime_type, new.size_bytes, new.sha256, new.link_url, new.reference, new.uploaded_by, new.uploaded_at, new.retention_until)
+         is not distinct from (old.id, old.tenant_id, old.container, old.container_id, old.kind, old.storage_path, old.original_filename, old.mime_type, old.size_bytes, old.sha256, old.link_url, old.reference, old.uploaded_by, old.uploaded_at, old.retention_until) then
+    return new;
+  end if;
+  raise exception 'MyCompliance history cannot be changed or deleted.';
+end $$;
+drop trigger if exists cmp_files_lock on public.cmp_files;
+create trigger cmp_files_lock before update or delete on public.cmp_files for each row execute function public.cmp_files_locked();

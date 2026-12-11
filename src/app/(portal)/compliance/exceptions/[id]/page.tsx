@@ -1,12 +1,13 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { cmpLog, level, requireCmp } from "@/lib/compliance/access";
-import { getException, listContainerFiles, listMembers } from "@/lib/compliance/data";
+import { getException, listContainerFiles, listGrcRisksAndActions, listMembers } from "@/lib/compliance/data";
 import { createClient } from "@/lib/supabase/server";
 import { ACTION_STATUS_LABEL, EXCEPTION_SOURCE_LABEL, EXCEPTION_STATUS_LABEL } from "@/lib/compliance/stage2";
 import { Card, fmtDate, fmtDateTime, SeverityBadge, today as todayIn } from "../../_components/ui";
 import { CmpFileList } from "../../_components/file-list";
 import { ActionForm, ActionSteps, ExceptionAnalysis, ExceptionSteps, FileAttach } from "../../_components/stage2-forms";
+import { GrcLinker } from "../../_components/completion-forms";
 
 const money = (n: number | null, c: string | null) => (n == null || !c ? "—" : `${new Intl.NumberFormat("en-GB").format(n)} ${c}`);
 
@@ -28,6 +29,7 @@ export default async function ExceptionWorkspace({ params }: { params: Promise<{
   const canVerifyAction = canClose || level(access, "evidence.verify") === "all";
   const today = todayIn();
   const people = members.map((m) => ({ id: m.id, name: m.name }));
+  const grc = canEdit && !closed ? await listGrcRisksAndActions() : { risks: [], actions: [] };
   const openActions = e.actions.filter((a) => !["verified", "cancelled"].includes(a.status)).length;
 
   return (
@@ -51,7 +53,7 @@ export default async function ExceptionWorkspace({ params }: { params: Promise<{
           <div><dt className="text-xs text-muted-foreground">Remediation due</dt><dd className={`font-semibold ${e.due_date && e.due_date < today && !closed ? "text-red-800" : ""}`}>{fmtDate(e.due_date)}</dd></div>
           <div><dt className="text-xs text-muted-foreground">Potential exposure</dt><dd className="font-semibold">{money(e.exposure_amount, e.exposure_currency)}</dd></div>
           <div><dt className="text-xs text-muted-foreground">Actual penalty</dt><dd className="font-semibold">{money(e.penalty_amount, e.penalty_currency)}</dd></div>
-          <div><dt className="text-xs text-muted-foreground">MyGRC risk</dt><dd className="font-semibold">{e.grc_ref ?? "—"}</dd></div>
+          <div><dt className="text-xs text-muted-foreground">MyGRC risk</dt><dd className="font-semibold">{e.grc_risk_label ? <Link href={`/grc/risks/${e.grc_risk_id}`} className="underline">{e.grc_risk_label}</Link> : (e.grc_ref ?? "—")}{e.grc_action_label && <span className="block text-xs font-normal">shared action <Link href={`/grc/actions/${e.grc_action_id}`} className="underline">{e.grc_action_label}</Link></span>}</dd></div>
           <div><dt className="text-xs text-muted-foreground">MyLegal referral</dt><dd className="font-semibold">{e.legal_ref ?? "—"}{e.legal_referred_at && <span className="block text-xs font-normal">{fmtDate(e.legal_referred_at)}</span>}</dd></div>
         </dl>
         <div className="space-y-2 border-t p-4">
@@ -119,6 +121,12 @@ export default async function ExceptionWorkspace({ params }: { params: Promise<{
             />
           </Card>
         </div>
+        {(grc.risks.length > 0 || grc.actions.length > 0) && (
+          <Card title="MyGRC links">
+            <GrcLinker exceptionId={e.id} risk={e.grc_risk_id} action={e.grc_action_id} risks={grc.risks} actions={grc.actions} />
+            <p className="mt-2 text-xs text-muted-foreground">Only MyGRC records you can see are offered; MyGRC keeps its own access rules.</p>
+          </Card>
+        )}
         <Card title={`Closure evidence · ${files.length}`}>
           <CmpFileList files={files} />
           {!closed && <div className="mt-3"><FileAttach container="exception" id={e.id} back={`/compliance/exceptions/${e.id}`} text="Attach evidence" /></div>}

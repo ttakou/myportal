@@ -2,6 +2,7 @@ import { CMP_CAPS, requireCmpCap, type CmpLevel } from "@/lib/compliance/access"
 import { getAccessAdmin, getSettings, listPeople } from "@/lib/compliance/data";
 import { Card, fmtDate } from "../_components/ui";
 import { GrantForm, GrantRow, MfaToggle, PermissionSelect, SettingsForm } from "../_components/access-controls";
+import { AdvancedSettingsForm } from "../_components/completion-forms";
 
 export default async function ComplianceAccessPage() {
   await requireCmpCap("/compliance/access", "access.manage", "all");
@@ -91,6 +92,10 @@ export default async function ComplianceAccessPage() {
 
       <Card title="Settings">
         <SettingsForm initial={settings} />
+      </Card>
+
+      <Card title="Reminders by category, retention, ethics target">
+        <AdvancedSettingsForm initial={{ categoryReminders: settings.categoryReminders, retentionYears: settings.retentionYears, ethicsReviewDays: settings.ethicsReviewDays }} categories={settings.categories} />
       </Card>
 
       <Card title="Safeguards (always on)">

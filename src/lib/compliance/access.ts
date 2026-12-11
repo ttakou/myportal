@@ -38,6 +38,13 @@ export type CmpCap =
   | "changes.view"
   | "changes.manage"
   | "changes.approve"
+  | "ethics.review"
+  | "ethics.manage"
+  | "asm.view"
+  | "asm.manage"
+  | "asm.review"
+  | "asm.certify"
+  | "records.hold"
   | "reports.view"
   | "reports.export"
   | "escalation.receive"
@@ -70,6 +77,13 @@ export const CMP_CAPS: { cap: CmpCap; label: string }[] = [
   { cap: "changes.view", label: "Regulatory change" },
   { cap: "changes.manage", label: "Assess changes, link obligations, assign and verify actions" },
   { cap: "changes.approve", label: "Approve closure / non-applicability of a change" },
+  { cap: "ethics.review", label: "Review ethics declarations (Assigned = those assigned to me) — strictly confidential" },
+  { cap: "ethics.manage", label: "Policy acknowledgement & training campaigns" },
+  { cap: "asm.view", label: "Assessments (Assigned = own departments: fill in self-assessments)" },
+  { cap: "asm.manage", label: "Assessment templates and campaigns" },
+  { cap: "asm.review", label: "Second-line review of self-assessments" },
+  { cap: "asm.certify", label: "Management certification (Assigned = own departments)" },
+  { cap: "records.hold", label: "Legal hold and disposal of compliance records" },
   { cap: "reports.view", label: "Dashboards (Assigned = own + grant departments)" },
   { cap: "reports.export", label: "Export & report schedules (schedules need All)" },
   { cap: "escalation.receive", label: "Receive critical escalations" },
