@@ -444,8 +444,8 @@ export async function listDueChanges(f: { occurrenceId?: string; pendingOnly?: b
   });
 }
 
-/** Files on a permit or a non-compliance record. */
-export async function listContainerFiles(container: "permit" | "exception", id: string) {
+/** Files on a permit, a non-compliance record, a PSC commitment or a contract. */
+export async function listContainerFiles(container: "permit" | "exception" | "commitment" | "contract", id: string) {
   if (!isUuid(id)) return [];
   const supabase = createClient();
   const { data } = await supabase
@@ -455,4 +455,98 @@ export async function listContainerFiles(container: "permit" | "exception", id: 
     .eq("container_id", id)
     .order("uploaded_at");
   return ((data ?? []) as Row[]).map((f) => ({ ...(f as CmpFile & { container_id: string }), size_bytes: num(f.size_bytes), uploaded_by_name: personName(f.u) }));
+}
+
+// ---------------------------------------------------------------------------
+// PSC contracts and commitments (stage 3)
+// ---------------------------------------------------------------------------
+export interface Contract {
+  id: string; ref: string; contract_type: string; name: string; contract_number: string | null; block: string | null; parties: string | null; operator: string | null;
+  effective_date: string | null; expiry_date: string | null; source_id: string | null; source_ref: string | null; restricted: boolean; status: string; summary: string | null; created_at: string;
+}
+export interface Commitment {
+  id: string; ref: string; contract_id: string; contract_ref: string; contract_name: string; clause_id: string | null; clause_ref: string | null; article: string | null;
+  category: string; contract_year: number; calendar_year: number | null; title: string; description: string | null; department: string | null;
+  owner_id: string | null; owner_name: string | null; due_date: string | null; unit: string | null; committed_quantity: number | null; actual_quantity: number | null;
+  currency: string | null; committed_value: number | null; actual_value: number | null; approval_required: boolean; approval_ref: string | null; approved_on: string | null;
+  obligation_id: string | null; obligation_ref: string | null; status: string; claimed_status: string | null; status_note: string | null;
+  submitted_by: string | null; submitted_by_name: string | null; submitted_at: string | null; verified_by_name: string | null; verified_at: string | null; created_at: string;
+}
+
+const CONTRACT_COLUMNS = "*, s:cmp_sources!cmp_contracts_source_id_fkey(ref)";
+const toContract = (x: Row): Contract => ({ ...(x as Contract), source_ref: one(x.s)?.ref ?? null });
+const COMMITMENT_COLUMNS =
+  "*, k:cmp_contracts!cmp_commitments_contract_id_fkey(ref, name), cl:cmp_source_clauses!cmp_commitments_clause_id_fkey(clause_ref), ob:cmp_obligations!cmp_commitments_obligation_id_fkey(ref), " +
+  "o:profiles!cmp_commitments_owner_id_fkey(full_name, email), sb:profiles!cmp_commitments_submitted_by_fkey(full_name, email), vb:profiles!cmp_commitments_verified_by_fkey(full_name, email)";
+const toCommitment = (x: Row): Commitment => ({
+  ...(x as Commitment),
+  contract_ref: String(one(x.k)?.ref ?? ""),
+  contract_name: String(one(x.k)?.name ?? ""),
+  clause_ref: one(x.cl)?.clause_ref ?? null,
+  obligation_ref: one(x.ob)?.ref ?? null,
+  committed_quantity: num(x.committed_quantity),
+  actual_quantity: num(x.actual_quantity),
+  committed_value: num(x.committed_value),
+  actual_value: num(x.actual_value),
+  owner_name: x.o ? personName(x.o) : null,
+  submitted_by_name: x.sb ? personName(x.sb) : null,
+  verified_by_name: x.vb ? personName(x.vb) : null,
+});
+
+export async function listContracts(): Promise<Contract[]> {
+  const supabase = createClient();
+  const { data } = await supabase.from("cmp_contracts").select(CONTRACT_COLUMNS).order("ref").limit(2000);
+  return ((data ?? []) as Row[]).map(toContract);
+}
+
+export async function getContract(id: string): Promise<Contract | null> {
+  if (!isUuid(id)) return null;
+  const supabase = createClient();
+  const { data } = await supabase.from("cmp_contracts").select(CONTRACT_COLUMNS).eq("id", id).maybeSingle();
+  return data ? toContract(data as Row) : null;
+}
+
+export async function listCommitments(f: { contractId?: string } = {}): Promise<Commitment[]> {
+  const supabase = createClient();
+  let q = supabase.from("cmp_commitments").select(COMMITMENT_COLUMNS).order("contract_year").order("due_date", { ascending: true, nullsFirst: false }).order("ref").limit(5000);
+  if (f.contractId) {
+    if (!isUuid(f.contractId)) return [];
+    q = q.eq("contract_id", f.contractId);
+  }
+  const { data } = await q;
+  return ((data ?? []) as Row[]).map(toCommitment);
+}
+
+export async function getCommitment(id: string): Promise<Commitment | null> {
+  if (!isUuid(id)) return null;
+  const supabase = createClient();
+  const { data } = await supabase.from("cmp_commitments").select(COMMITMENT_COLUMNS).eq("id", id).maybeSingle();
+  return data ? toCommitment(data as Row) : null;
+}
+
+/** Clauses of one source (the contract's PSC text) for traceability. */
+export async function listClausesOf(sourceId: string | null): Promise<{ id: string; label: string }[]> {
+  if (!sourceId || !isUuid(sourceId)) return [];
+  const supabase = createClient();
+  const { data } = await supabase.from("cmp_source_clauses").select("id, clause_ref, summary").eq("source_id", sourceId).order("clause_ref");
+  return ((data ?? []) as Row[]).map((c) => ({ id: String(c.id), label: `${c.clause_ref}${c.summary ? ` — ${String(c.summary).slice(0, 80)}` : ""}` }));
+}
+
+// ---------------------------------------------------------------------------
+// Report schedules (stage 3)
+// ---------------------------------------------------------------------------
+export interface ReportSchedule { id: string; name: string; frequency: string; filters: Record<string, string>; recipients: string[]; active: boolean; last_sent_on: string | null; created_at: string }
+
+export async function listReportSchedules(): Promise<ReportSchedule[]> {
+  const supabase = createClient();
+  const { data } = await supabase.from("cmp_report_schedules").select("id, name, frequency, filters, recipients, active, last_sent_on, created_at").order("created_at");
+  return (data ?? []) as ReportSchedule[];
+}
+
+/** Indicators computed by the database for the reader's scope (cmp_kpis). */
+export async function getKpis(f: { from: string; to: string; department: string | null; category: string | null; entity: string | null; asset: string | null; severity: string | null }) {
+  const supabase = createClient();
+  const { data, error } = await supabase.rpc("cmp_kpis", { p_from: f.from, p_to: f.to, p_department: f.department, p_category: f.category, p_entity: f.entity, p_asset: f.asset, p_severity: f.severity });
+  if (error || !data) return null;
+  return data as import("./psc").Kpis;
 }

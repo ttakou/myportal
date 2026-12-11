@@ -27,12 +27,12 @@ import {
 } from "../stage2-actions";
 import { finalizeFile, prepareFile } from "../file-actions";
 
-const field = "w-full rounded-md border bg-background px-3 py-2 text-sm disabled:opacity-70";
-const label = "flex flex-col gap-1 text-xs font-medium text-muted-foreground";
-type Res = { ok: boolean; error?: string };
-type Person = { id: string; name: string };
+export const field = "w-full rounded-md border bg-background px-3 py-2 text-sm disabled:opacity-70";
+export const label = "flex flex-col gap-1 text-xs font-medium text-muted-foreground";
+export type Res = { ok: boolean; error?: string };
+export type Person = { id: string; name: string };
 
-function useRun() {
+export function useRun() {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [msg, setMsg] = useState<string | null>(null);
@@ -49,10 +49,10 @@ function useRun() {
   };
   return { pending, msg, run, router };
 }
-const Err = ({ e }: { e: string | null }) => (e ? <span role="alert" className="text-sm text-red-700">{e}</span> : null);
+export const Err = ({ e }: { e: string | null }) => (e ? <span role="alert" className="text-sm text-red-700">{e}</span> : null);
 
-type Spec = [key: string, text: string, type?: "text" | "date" | "area" | "number" | Record<string, string>, wide?: boolean];
-function Fields({ v, setV, spec }: { v: Record<string, string>; setV: (x: Record<string, string>) => void; spec: Spec[] }) {
+export type Spec = [key: string, text: string, type?: "text" | "date" | "area" | "number" | Record<string, string>, wide?: boolean];
+export function Fields({ v, setV, spec }: { v: Record<string, string>; setV: (x: Record<string, string>) => void; spec: Spec[] }) {
   return (
     <div className="grid gap-2 md:grid-cols-4">
       {spec.map(([k, l, type = "text", wide]) => (
@@ -72,8 +72,8 @@ function Fields({ v, setV, spec }: { v: Record<string, string>; setV: (x: Record
     </div>
   );
 }
-const opts = (xs: string[], empty?: string) => Object.fromEntries([...(empty !== undefined ? [["", empty]] : []), ...xs.map((x) => [x, x])]);
-function PersonPick({ v, setV, k, text, people }: { v: Record<string, string>; setV: (x: Record<string, string>) => void; k: string; text: string; people: Person[] }) {
+export const opts = (xs: string[], empty?: string) => Object.fromEntries([...(empty !== undefined ? [["", empty]] : []), ...xs.map((x) => [x, x])]);
+export function PersonPick({ v, setV, k, text, people }: { v: Record<string, string>; setV: (x: Record<string, string>) => void; k: string; text: string; people: Person[] }) {
   return (
     <div className={label}>
       {text}
@@ -187,7 +187,7 @@ async function sha256Hex(file: File): Promise<string> {
   return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-export function FileAttach({ container, id, back, text = "Attach a document" }: { container: "permit" | "exception"; id: string; back: string; text?: string }) {
+export function FileAttach({ container, id, back, text = "Attach a document" }: { container: "permit" | "exception" | "commitment" | "contract"; id: string; back: string; text?: string }) {
   const router = useRouter();
   const input = useRef<HTMLInputElement>(null);
   const [step, setStep] = useState<string | null>(null);
