@@ -3,6 +3,9 @@ import { cmpLog, level, requireCmpCap } from "@/lib/compliance/access";
 import { getSettings, listOccurrences } from "@/lib/compliance/data";
 import { deadlineFlag, openStatus } from "@/lib/compliance/rules";
 import { Card, Flag, fmtDate, OccurrenceStatus, SeverityBadge, today as todayIn } from "../_components/ui";
+import { headers } from "next/headers";
+import { createClient } from "@/lib/supabase/server";
+import { CalendarLink } from "../_components/completion-forms";
 
 type SP = Promise<Record<string, string | undefined>>;
 const field = "h-9 rounded-md border bg-background px-2 text-sm";
@@ -11,7 +14,8 @@ const field = "h-9 rounded-md border bg-background px-2 text-sm";
 export default async function ComplianceCalendar({ searchParams }: { searchParams: SP }) {
   const sp = await searchParams;
   const access = await requireCmpCap("/compliance/calendar", "obligations.view");
-  const [all, settings] = await Promise.all([listOccurrences(), getSettings()]);
+  const [all, settings, { data: hasFeed }, h] = await Promise.all([listOccurrences(), getSettings(), createClient().rpc("cmp_calendar_has_token"), headers()]);
+  const origin = `${h.get("x-forwarded-proto") ?? "https"}://${h.get("x-forwarded-host") ?? h.get("host") ?? ""}`;
   await cmpLog("view", "cmp_occurrences", null, null, "Opened the compliance calendar");
   const today = todayIn();
   const view = sp.view ?? "upcoming";
@@ -86,6 +90,7 @@ export default async function ComplianceCalendar({ searchParams }: { searchParam
         </Card>
       ))}
       {rows.length === 0 && <Card><p className="text-sm text-muted-foreground">Nothing here.</p></Card>}
+      <Card title="My deadlines in Outlook" className="print:hidden"><CalendarLink has={!!hasFeed} base={origin} /></Card>
     </div>
   );
 }

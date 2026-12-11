@@ -25,6 +25,9 @@ export interface CmpSettings {
   horizonMonths: number;
   autoExceptionAfterDays: number;
   autoExceptionSeverities: string[];
+  categoryReminders: Record<string, number[]>;
+  retentionYears: number;
+  ethicsReviewDays: number;
 }
 
 export async function getSettings(): Promise<CmpSettings> {
@@ -40,6 +43,9 @@ export async function getSettings(): Promise<CmpSettings> {
     horizonMonths: (data?.horizon_months as number) ?? 12,
     autoExceptionAfterDays: (data?.auto_exception_after_days as number) ?? 7,
     autoExceptionSeverities: (data?.auto_exception_severities as string[]) ?? ["high", "critical"],
+    categoryReminders: (data?.category_reminders as Record<string, number[]>) ?? {},
+    retentionYears: (data?.retention_years as number) ?? 10,
+    ethicsReviewDays: (data?.ethics_review_days as number) ?? 14,
   };
 }
 
@@ -373,6 +379,7 @@ export interface Exception {
   penalty_amount: number | null; penalty_currency: string | null; owner_id: string | null; owner_name: string | null; due_date: string | null; status: string;
   grc_ref: string | null; legal_ref: string | null; legal_referred_at: string | null; escalated_at: string | null; closure_note: string | null;
   closed_by_name: string | null; closed_at: string | null; created_at: string;
+  register_item_id: string | null; asm_answer_id: string | null; grc_risk_id: string | null; grc_action_id: string | null; grc_risk_label: string | null; grc_action_label: string | null;
 }
 export interface CorrectiveAction {
   id: string; exception_id: string; title: string; detail: string | null; owner_id: string; owner_name: string; due_date: string; status: string;
@@ -381,7 +388,7 @@ export interface CorrectiveAction {
 }
 
 const EXC_COLUMNS =
-  "*, o:profiles!cmp_exceptions_owner_id_fkey(full_name, email), c:profiles!cmp_exceptions_closed_by_fkey(full_name, email), ob:cmp_obligations(ref), pm:cmp_permits(ref)";
+  "*, o:profiles!cmp_exceptions_owner_id_fkey(full_name, email), c:profiles!cmp_exceptions_closed_by_fkey(full_name, email), ob:cmp_obligations(ref), pm:cmp_permits(ref), gr:grc_risks!cmp_exceptions_grc_risk_id_fkey(ref, title), ga:grc_actions!cmp_exceptions_grc_action_id_fkey(ref, title)";
 const toException = (x: Row): Exception => ({
   ...(x as Exception),
   exposure_amount: num(x.exposure_amount),
@@ -390,6 +397,8 @@ const toException = (x: Row): Exception => ({
   closed_by_name: x.c ? personName(x.c) : null,
   obligation_ref: (one(x.ob)?.ref as string) ?? null,
   permit_ref: (one(x.pm)?.ref as string) ?? null,
+  grc_risk_label: one(x.gr) ? `${one(x.gr)?.ref} · ${one(x.gr)?.title}` : null,
+  grc_action_label: one(x.ga) ? `${one(x.ga)?.ref} · ${one(x.ga)?.title}` : null,
 });
 
 export async function listExceptions(f: { occurrenceId?: string; obligationId?: string; permitId?: string; registerItemId?: string } = {}): Promise<Exception[]> {
@@ -446,7 +455,7 @@ export async function listDueChanges(f: { occurrenceId?: string; pendingOnly?: b
 }
 
 /** Files on a permit, a non-compliance record, a PSC commitment or a contract. */
-export async function listContainerFiles(container: "permit" | "exception" | "commitment" | "contract" | "register" | "assignment" | "lc_indicator" | "change", id: string) {
+export async function listContainerFiles(container: "permit" | "exception" | "commitment" | "contract" | "register" | "assignment" | "lc_indicator" | "change" | "correspondence" | "asm_response", id: string) {
   if (!isUuid(id)) return [];
   const supabase = createClient();
   const { data } = await supabase
@@ -755,4 +764,195 @@ export async function listChangeApprovers(): Promise<{ id: string; name: string 
   const supabase = createClient();
   const { data } = await supabase.rpc("cmp_change_approvers");
   return ((data ?? []) as Row[]).map((r) => ({ id: String(r.profile_id), name: String(r.name) }));
+}
+
+// ---------------------------------------------------------------------------
+// Ethics declarations and acknowledgements (stage 5)
+// ---------------------------------------------------------------------------
+export interface Declaration {
+  id: string; ref: string; declarant_id: string; declarant_name: string; kind: string; title: string; details: string; counterparty: string | null; occurred_on: string | null;
+  period_label: string | null; value_amount: number | null; value_currency: string | null; status: string; reviewer_id: string | null; reviewer_name: string | null;
+  mitigation: string | null; review_date: string | null; decision_note: string | null; decided_by_name: string | null; decided_at: string | null; created_at: string;
+}
+const DECL_COLUMNS = "*, dp:profiles!cmp_ethics_declarations_declarant_id_fkey(full_name, email), rv:profiles!cmp_ethics_declarations_reviewer_id_fkey(full_name, email), db:profiles!cmp_ethics_declarations_decided_by_fkey(full_name, email)";
+const toDecl = (x: Row): Declaration => ({ ...(x as Declaration), value_amount: num(x.value_amount), declarant_name: personName(x.dp), reviewer_name: x.rv ? personName(x.rv) : null, decided_by_name: x.db ? personName(x.db) : null });
+
+/** Row security returns the reader's own declarations, plus those they review. */
+export async function listDeclarations(f: { mineOnly?: string } = {}): Promise<Declaration[]> {
+  const supabase = createClient();
+  let q = supabase.from("cmp_ethics_declarations").select(DECL_COLUMNS).order("created_at", { ascending: false }).limit(5000);
+  if (f.mineOnly) q = q.eq("declarant_id", f.mineOnly);
+  const { data } = await q;
+  return ((data ?? []) as Row[]).map(toDecl);
+}
+export async function getDeclaration(id: string): Promise<Declaration | null> {
+  if (!isUuid(id)) return null;
+  const supabase = createClient();
+  const { data } = await supabase.from("cmp_ethics_declarations").select(DECL_COLUMNS).eq("id", id).maybeSingle();
+  return data ? toDecl(data as Row) : null;
+}
+
+export interface AckCampaign { id: string; ref: string; title: string; kind: string; statement: string; departments: string[]; due_date: string | null; status: string; launched_at: string | null; created_at: string; total: number; done: number }
+export async function listAckCampaigns(): Promise<AckCampaign[]> {
+  const supabase = createClient();
+  const [{ data: cs }, { data: acks }] = await Promise.all([
+    supabase.from("cmp_ack_campaigns").select("*").order("created_at", { ascending: false }).limit(500),
+    supabase.from("cmp_acknowledgements").select("campaign_id, acknowledged_at").limit(100000),
+  ]);
+  const a = (acks ?? []) as Row[];
+  return ((cs ?? []) as Row[]).map((c) => ({ ...(c as AckCampaign), total: a.filter((x) => x.campaign_id === c.id).length, done: a.filter((x) => x.campaign_id === c.id && x.acknowledged_at).length }));
+}
+export async function listMyAcknowledgements(userId: string): Promise<{ id: string; acknowledged_at: string | null; training_on: string | null; campaign: { ref: string; title: string; kind: string; statement: string; due_date: string | null; status: string } }[]> {
+  const supabase = createClient();
+  const { data } = await supabase.from("cmp_acknowledgements").select("id, acknowledged_at, training_on, c:cmp_ack_campaigns!cmp_acknowledgements_campaign_id_fkey(ref, title, kind, statement, due_date, status)").eq("profile_id", userId).order("created_at", { ascending: false });
+  return ((data ?? []) as Row[]).map((r) => ({ id: String(r.id), acknowledged_at: r.acknowledged_at ?? null, training_on: r.training_on ?? null, campaign: one(r.c) as never }));
+}
+export async function listAckPending(campaignId: string): Promise<{ name: string; department: string | null }[]> {
+  if (!isUuid(campaignId)) return [];
+  const supabase = createClient();
+  const { data } = await supabase.from("cmp_acknowledgements").select("p:profiles!cmp_acknowledgements_profile_id_fkey(full_name, email, department)").eq("campaign_id", campaignId).is("acknowledged_at", null).limit(5000);
+  return ((data ?? []) as Row[]).map((r) => ({ name: personName(r.p), department: (one(r.p)?.department as string | null) ?? null })).sort((a, b) => a.name.localeCompare(b.name));
+}
+
+// ---------------------------------------------------------------------------
+// Assessments (stage 5)
+// ---------------------------------------------------------------------------
+export interface AsmTemplate { id: string; ref: string; title: string; description: string | null; status: string; created_at: string }
+export interface AsmQuestion { id: string; template_id: string; ordinal: number; question: string; guidance: string | null; evidence_required: boolean; control_ref: string | null; obligation_id: string | null }
+export interface AsmCampaign { id: string; ref: string; template_id: string; title: string; period_label: string; departments: string[]; opens_on: string | null; due_date: string | null; reviewer_id: string | null; reviewer_name: string | null; grc_engagement_id: string | null; grc_ref: string | null; status: string; launched_at: string | null; closed_at: string | null }
+export interface AsmResponse { id: string; campaign_id: string; department: string; respondent_id: string | null; respondent_name: string | null; status: string; submitted_by: string | null; submitted_by_name: string | null; submitted_at: string | null; reviewed_by: string | null; reviewed_by_name: string | null; reviewed_at: string | null; review_note: string | null; certified_by_name: string | null; certified_at: string | null; certification: string | null }
+export interface AsmAnswer { id: string; question_id: string; rating: string | null; comment: string | null; review: string; review_note: string | null }
+
+export async function listAsmTemplates(): Promise<(AsmTemplate & { questions: number })[]> {
+  const supabase = createClient();
+  const [{ data }, { data: q }] = await Promise.all([supabase.from("cmp_asm_templates").select("*").order("created_at", { ascending: false }), supabase.from("cmp_asm_questions").select("template_id").limit(10000)]);
+  const qs = (q ?? []) as Row[];
+  return ((data ?? []) as Row[]).map((t) => ({ ...(t as AsmTemplate), questions: qs.filter((x) => x.template_id === t.id).length }));
+}
+export async function getAsmTemplate(id: string): Promise<(AsmTemplate & { questions: AsmQuestion[] }) | null> {
+  if (!isUuid(id)) return null;
+  const supabase = createClient();
+  const { data } = await supabase.from("cmp_asm_templates").select("*").eq("id", id).maybeSingle();
+  if (!data) return null;
+  const { data: q } = await supabase.from("cmp_asm_questions").select("*").eq("template_id", id).order("ordinal").order("created_at");
+  return { ...(data as AsmTemplate), questions: (q ?? []) as AsmQuestion[] };
+}
+const CAMPAIGN_COLUMNS = "*, rv:profiles!cmp_asm_campaigns_reviewer_id_fkey(full_name, email), g:grc_engagements!cmp_asm_campaigns_grc_engagement_id_fkey(ref)";
+const toCampaign = (x: Row): AsmCampaign => ({ ...(x as AsmCampaign), reviewer_name: x.rv ? personName(x.rv) : null, grc_ref: one(x.g)?.ref ?? null });
+const RESPONSE_COLUMNS =
+  "*, rp:profiles!cmp_asm_responses_respondent_id_fkey(full_name, email), sb:profiles!cmp_asm_responses_submitted_by_fkey(full_name, email), " +
+  "rb:profiles!cmp_asm_responses_reviewed_by_fkey(full_name, email), cb:profiles!cmp_asm_responses_certified_by_fkey(full_name, email)";
+const toResponse = (x: Row): AsmResponse => ({
+  ...(x as AsmResponse),
+  respondent_name: x.rp ? personName(x.rp) : null,
+  submitted_by_name: x.sb ? personName(x.sb) : null,
+  reviewed_by_name: x.rb ? personName(x.rb) : null,
+  certified_by_name: x.cb ? personName(x.cb) : null,
+});
+export async function listAsmCampaigns(): Promise<(AsmCampaign & { responses: { id: string; department: string; status: string }[] })[]> {
+  const supabase = createClient();
+  const [{ data }, { data: rs }] = await Promise.all([supabase.from("cmp_asm_campaigns").select(CAMPAIGN_COLUMNS).order("created_at", { ascending: false }), supabase.from("cmp_asm_responses").select("id, campaign_id, department, status").limit(10000)]);
+  const r = (rs ?? []) as Row[];
+  return ((data ?? []) as Row[]).map((c) => ({ ...toCampaign(c), responses: r.filter((x) => x.campaign_id === c.id).map((x) => ({ id: String(x.id), department: String(x.department), status: String(x.status) })) }));
+}
+export async function getAsmCampaign(id: string): Promise<(AsmCampaign & { template: AsmTemplate | null; responses: AsmResponse[] }) | null> {
+  if (!isUuid(id)) return null;
+  const supabase = createClient();
+  const { data } = await supabase.from("cmp_asm_campaigns").select(CAMPAIGN_COLUMNS).eq("id", id).maybeSingle();
+  if (!data) return null;
+  const [{ data: t }, { data: rs }] = await Promise.all([
+    supabase.from("cmp_asm_templates").select("*").eq("id", data.template_id).maybeSingle(),
+    supabase.from("cmp_asm_responses").select(RESPONSE_COLUMNS).eq("campaign_id", id).order("department"),
+  ]);
+  return { ...toCampaign(data as Row), template: (t as AsmTemplate) ?? null, responses: ((rs ?? []) as Row[]).map(toResponse) };
+}
+export async function getAsmResponse(id: string): Promise<(AsmResponse & { campaign: AsmCampaign; questions: AsmQuestion[]; answers: AsmAnswer[]; gaps: { id: string; ref: string; status: string; asm_answer_id: string }[] }) | null> {
+  if (!isUuid(id)) return null;
+  const supabase = createClient();
+  const { data } = await supabase.from("cmp_asm_responses").select(RESPONSE_COLUMNS).eq("id", id).maybeSingle();
+  if (!data) return null;
+  const { data: c } = await supabase.from("cmp_asm_campaigns").select(CAMPAIGN_COLUMNS).eq("id", String((data as Row).campaign_id)).maybeSingle();
+  if (!c) return null;
+  const [{ data: q }, { data: a }] = await Promise.all([
+    supabase.from("cmp_asm_questions").select("*").eq("template_id", c.template_id).order("ordinal").order("created_at"),
+    supabase.from("cmp_asm_answers").select("id, question_id, rating, comment, review, review_note").eq("response_id", id),
+  ]);
+  const answerIds = ((a ?? []) as Row[]).map((x) => String(x.id));
+  const { data: g } = answerIds.length ? await supabase.from("cmp_exceptions").select("id, ref, status, asm_answer_id").in("asm_answer_id", answerIds) : { data: [] as Row[] };
+  return { ...toResponse(data as Row), campaign: toCampaign(c as Row), questions: (q ?? []) as AsmQuestion[], answers: (a ?? []) as AsmAnswer[], gaps: (g ?? []) as { id: string; ref: string; status: string; asm_answer_id: string }[] };
+}
+export async function listGrcEngagements(): Promise<{ id: string; label: string }[]> {
+  const supabase = createClient();
+  const { data } = await supabase.from("grc_engagements").select("id, ref, title").order("ref", { ascending: false }).limit(500);
+  return ((data ?? []) as Row[]).map((e) => ({ id: String(e.id), label: `${e.ref} · ${e.title}` }));
+}
+export async function listGrcRisksAndActions(): Promise<{ risks: { id: string; label: string }[]; actions: { id: string; label: string }[] }> {
+  const supabase = createClient();
+  const [{ data: r }, { data: a }] = await Promise.all([
+    supabase.from("grc_risks").select("id, ref, title").order("ref", { ascending: false }).limit(1000),
+    supabase.from("grc_actions").select("id, ref, title").order("ref", { ascending: false }).limit(1000),
+  ]);
+  return { risks: ((r ?? []) as Row[]).map((x) => ({ id: String(x.id), label: `${x.ref} · ${x.title}` })), actions: ((a ?? []) as Row[]).map((x) => ({ id: String(x.id), label: `${x.ref} · ${x.title}` })) };
+}
+
+// ---------------------------------------------------------------------------
+// Regulatory correspondence (stage 5)
+// ---------------------------------------------------------------------------
+export interface Correspondence {
+  id: string; ref: string; direction: string; authority: string; subject: string; summary: string | null; letter_ref: string | null; letter_date: string | null; logged_on: string;
+  department: string; owner_id: string | null; owner_name: string | null; source_id: string | null; source_ref: string | null; obligation_id: string | null; obligation_ref: string | null;
+  permit_id: string | null; permit_ref: string | null; reply_to_id: string | null; response_required: boolean; response_due: string | null; responded_on: string | null; status: string; restricted: boolean; created_at: string;
+}
+const CORR_COLUMNS =
+  "*, o:profiles!cmp_correspondence_owner_id_fkey(full_name, email), s:cmp_sources!cmp_correspondence_source_id_fkey(ref), ob:cmp_obligations!cmp_correspondence_obligation_id_fkey(ref), pm:cmp_permits!cmp_correspondence_permit_id_fkey(ref)";
+const toCorr = (x: Row): Correspondence => ({ ...(x as Correspondence), owner_name: x.o ? personName(x.o) : null, source_ref: one(x.s)?.ref ?? null, obligation_ref: one(x.ob)?.ref ?? null, permit_ref: one(x.pm)?.ref ?? null });
+export async function listCorrespondence(): Promise<Correspondence[]> {
+  const supabase = createClient();
+  const { data } = await supabase.from("cmp_correspondence").select(CORR_COLUMNS).order("logged_on", { ascending: false }).order("ref", { ascending: false }).limit(5000);
+  return ((data ?? []) as Row[]).map(toCorr);
+}
+export async function getCorrespondence(id: string): Promise<(Correspondence & { thread: Correspondence[] }) | null> {
+  if (!isUuid(id)) return null;
+  const supabase = createClient();
+  const { data } = await supabase.from("cmp_correspondence").select(CORR_COLUMNS).eq("id", id).maybeSingle();
+  if (!data) return null;
+  const row = data as Row;
+  const [{ data: replies }, { data: parent }] = await Promise.all([
+    supabase.from("cmp_correspondence").select(CORR_COLUMNS).eq("reply_to_id", id).order("logged_on"),
+    row.reply_to_id ? supabase.from("cmp_correspondence").select(CORR_COLUMNS).eq("id", row.reply_to_id) : Promise.resolve({ data: [] as Row[] }),
+  ]);
+  return { ...toCorr(row), thread: [...((parent ?? []) as Row[]), ...((replies ?? []) as Row[])].map(toCorr) };
+}
+
+// ---------------------------------------------------------------------------
+// Records, delegations, report versions (stage 5)
+// ---------------------------------------------------------------------------
+export interface RecordFile { id: string; container: string; container_id: string; kind: string; original_filename: string | null; reference: string | null; uploaded_at: string; retention_until: string | null; legal_hold: boolean; hold_reason: string | null; hold_at: string | null; disposed_at: string | null }
+export async function listRecordFiles(f: { held?: boolean; disposable?: string; q?: string }): Promise<RecordFile[]> {
+  const supabase = createClient();
+  let q = supabase.from("cmp_files").select("id, container, container_id, kind, original_filename, reference, uploaded_at, retention_until, legal_hold, hold_reason, hold_at, disposed_at").order("uploaded_at", { ascending: false }).limit(500);
+  if (f.held) q = q.eq("legal_hold", true);
+  if (f.disposable) q = q.eq("legal_hold", false).is("disposed_at", null).lte("retention_until", f.disposable);
+  if (f.q) q = q.or(`original_filename.ilike.%${f.q.replace(/[%,()]/g, "")}%,reference.ilike.%${f.q.replace(/[%,()]/g, "")}%`);
+  const { data } = await q;
+  return (data ?? []) as RecordFile[];
+}
+export async function listMyDelegations(): Promise<{ id: string; direction: string; person: string; role_key: string; departments: string[]; valid_until: string | null; note: string | null; granted_at: string }[]> {
+  const supabase = createClient();
+  const { data } = await supabase.rpc("cmp_my_delegations");
+  return (data ?? []) as never;
+}
+export interface Snapshot { id: string; ref: string; title: string; filters: Record<string, string>; figures: Record<string, unknown>; registers: unknown[]; status: string; note: string | null; created_by: string | null; created_by_name: string | null; created_at: string; approved_by_name: string | null; approved_at: string | null }
+const SNAP_COLUMNS = "*, cb:profiles!cmp_report_snapshots_created_by_fkey(full_name, email), ab:profiles!cmp_report_snapshots_approved_by_fkey(full_name, email)";
+const toSnap = (x: Row): Snapshot => ({ ...(x as Snapshot), created_by_name: x.cb ? personName(x.cb) : null, approved_by_name: x.ab ? personName(x.ab) : null });
+export async function listSnapshots(): Promise<Snapshot[]> {
+  const supabase = createClient();
+  const { data } = await supabase.from("cmp_report_snapshots").select(SNAP_COLUMNS).order("created_at", { ascending: false }).limit(200);
+  return ((data ?? []) as Row[]).map(toSnap);
+}
+export async function getSnapshot(id: string): Promise<Snapshot | null> {
+  if (!isUuid(id)) return null;
+  const supabase = createClient();
+  const { data } = await supabase.from("cmp_report_snapshots").select(SNAP_COLUMNS).eq("id", id).maybeSingle();
+  return data ? toSnap(data as Row) : null;
 }

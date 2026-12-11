@@ -187,7 +187,7 @@ async function sha256Hex(file: File): Promise<string> {
   return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-export function FileAttach({ container, id, back, text = "Attach a document" }: { container: "permit" | "exception" | "commitment" | "contract" | "register" | "assignment" | "lc_indicator" | "change"; id: string; back: string; text?: string }) {
+export function FileAttach({ container, id, back, text = "Attach a document" }: { container: "permit" | "exception" | "commitment" | "contract" | "register" | "assignment" | "lc_indicator" | "change" | "correspondence" | "asm_response"; id: string; back: string; text?: string }) {
   const router = useRouter();
   const input = useRef<HTMLInputElement>(null);
   const [step, setStep] = useState<string | null>(null);

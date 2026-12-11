@@ -28,6 +28,12 @@ export default async function AccountPage() {
 
       <SignInMethods />
 
+      <section className="space-y-1">
+        <h2 className="text-lg font-semibold">Ethics &amp; policy declarations</h2>
+        <p className="text-sm text-muted-foreground">Declare conflicts of interest, gifts or hospitality, and acknowledge company policies. Confidential to you and the ethics reviewers.</p>
+        <a href="/account/declarations" className="text-sm underline">Open my declarations</a>
+      </section>
+
       <section className="space-y-3">
         <h2 className="text-lg font-semibold">This device</h2>
         <PushToggle />

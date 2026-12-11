@@ -56,8 +56,11 @@ export async function GET(request: Request) {
   // MyCompliance directives and regulatory change: assignments / actions due or overdue, changes nearing their effective date.
   const { data: governance, error: govErr } = await admin.rpc("cmp_governance_cycle", { p_today: today });
   if (govErr) return NextResponse.json({ ok: false, registerItems: registerItems ?? 0, error: govErr.message }, { status: 500 });
+  // MyCompliance replies to regulators, ethics reviews, acknowledgements.
+  const { data: completion, error: complErr } = await admin.rpc("cmp_completion_cycle", { p_today: today });
+  if (complErr) return NextResponse.json({ ok: false, governance: governance ?? 0, error: complErr.message }, { status: 500 });
   // MyCompliance scheduled report notices (a link only; figures are computed for each reader).
   const { data: cmpReports, error: cmpRepErr } = await admin.rpc("cmp_send_report_digests", { p_today: today });
   if (cmpRepErr) return NextResponse.json({ ok: false, actionsDue: actionsDue ?? 0, error: cmpRepErr.message }, { status: 500 });
-  return NextResponse.json({ ok: true, sent: data ?? 0, reports: reports ?? 0, legal: legal ?? 0, advice: advice ?? 0, corporate: corporate ?? 0, registers: registers ?? 0, generated: generated ?? 0, compliance: compliance ?? 0, permits: permits ?? 0, exceptions: exceptions ?? 0, actionsDue: actionsDue ?? 0, complianceReports: cmpReports ?? 0, registerItems: registerItems ?? 0, governance: governance ?? 0 });
+  return NextResponse.json({ ok: true, sent: data ?? 0, reports: reports ?? 0, legal: legal ?? 0, advice: advice ?? 0, corporate: corporate ?? 0, registers: registers ?? 0, generated: generated ?? 0, compliance: compliance ?? 0, permits: permits ?? 0, exceptions: exceptions ?? 0, actionsDue: actionsDue ?? 0, complianceReports: cmpReports ?? 0, registerItems: registerItems ?? 0, governance: governance ?? 0, completion: completion ?? 0 });
 }

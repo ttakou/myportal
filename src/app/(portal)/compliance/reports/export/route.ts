@@ -3,6 +3,7 @@ import { cmpLog, getCmpAccess, level } from "@/lib/compliance/access";
 import { getKpis, listCommitments, listExceptions, listObligations, listOccurrences, listRegisterItems } from "@/lib/compliance/data";
 import { DOMAIN_LABEL, FLAG_LABEL, isDomain, itemFlag, ITEM_FLAG_LABEL, KIND_LABEL, OUTCOME_LABEL, STATUS_LABEL as ITEM_STATUS_LABEL } from "@/lib/compliance/registers";
 import { createClient } from "@/lib/supabase/server";
+import { buildXlsx, type CellValue } from "@/lib/xlsx";
 import { COMMITMENT_CATEGORY_LABEL, COMMITMENT_STATUS_LABEL, csvDocument, describeReportFilter, parseReportFilter, pct, ratio, type Cell, type ReportFilter } from "@/lib/compliance/psc";
 import { FREQUENCY_LABEL, OBLIGATION_STATUS_LABEL, OCCURRENCE_STATUS_LABEL, SEVERITY_LABEL } from "@/lib/compliance/rules";
 import { EXCEPTION_STATUS_LABEL } from "@/lib/compliance/stage2";
@@ -96,7 +97,21 @@ export async function GET(req: NextRequest) {
     rows = list.map((c) => [c.ref, `${c.contract_ref} ${c.contract_name}`, c.contract_year, c.calendar_year, COMMITMENT_CATEGORY_LABEL[c.category] ?? c.category, c.title, c.clause_ref ?? c.article, c.department, c.due_date, c.unit, c.committed_quantity, c.actual_quantity, c.currency, c.committed_value, c.actual_value, c.approval_ref, COMMITMENT_STATUS_LABEL[c.status] ?? c.status, c.owner_name, c.verified_by_name, c.verified_at]);
   }
 
-  await cmpLog("export", "reports", null, null, `${title} CSV (${rows.length} rows) — ${filters}`);
+  const xlsx = req.nextUrl.searchParams.get("format") === "xlsx";
+  await cmpLog("export", "reports", null, null, `${title} ${xlsx ? "Excel" : "CSV"} (${rows.length} rows) — ${filters}`);
+  if (xlsx) {
+    const book = buildXlsx([
+      { name: "Data", rows: [header, ...(rows as CellValue[][])] },
+      { name: "About", rows: [["CONFIDENTIAL — MyCompliance — internal use only"], [title], [`Exported ${new Date().toISOString()} (UTC) by ${me}`], [`Filters: ${filters || "none"}`], ["Only the records the exporter may see are included."]] },
+    ]);
+    return new NextResponse(new Blob([new Uint8Array(book)]), {
+      headers: {
+        "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "Content-Disposition": `attachment; filename="mycompliance-${type}-${today}.xlsx"`,
+        "Cache-Control": "no-store",
+      },
+    });
+  }
   const body = csvDocument(title, me, filters, header, rows);
   return new NextResponse(body, {
     headers: {
