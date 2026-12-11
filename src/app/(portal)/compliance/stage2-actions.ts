@@ -160,6 +160,7 @@ export async function createException(v: V): Promise<ActionResult & { id?: strin
       occurrence_id: isUuid(v.occurrence_id) ? v.occurrence_id : null,
       obligation_id: isUuid(v.obligation_id) ? v.obligation_id : null,
       permit_id: isUuid(v.permit_id) ? v.permit_id : null,
+      register_item_id: isUuid(v.register_item_id) ? v.register_item_id : null,
       department: clean(v.department, 80) || null,
       detected_on: date(v.detected_on) ?? new Date().toISOString().slice(0, 10),
       severity: oneOf(v.severity, SEVERITIES) ?? "medium",
@@ -177,7 +178,7 @@ export async function createException(v: V): Promise<ActionResult & { id?: strin
     .select("id")
     .single();
   if (error || !data) return fail(error, "Could not record the non-compliance.");
-  refresh("/compliance/exceptions", ...(isUuid(v.occurrence_id) ? [`/compliance/occurrences/${v.occurrence_id}`] : []));
+  refresh("/compliance/exceptions", ...(isUuid(v.occurrence_id) ? [`/compliance/occurrences/${v.occurrence_id}`] : []), ...(isUuid(v.register_item_id) ? [`/compliance/registers/${v.register_item_id}`] : []));
   return { ok: true, id: String(data.id) };
 }
 

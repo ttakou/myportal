@@ -11,6 +11,7 @@ const WORKSPACES: { re: RegExp; list: string; label: string }[] = [
   { re: /^\/compliance\/sources\/[0-9a-f-]{36}/i, list: "/compliance/sources", label: "Legal & regulatory register" },
   { re: /^\/compliance\/permits\/[0-9a-f-]{36}/i, list: "/compliance/permits", label: "Licenses & permits" },
   { re: /^\/compliance\/exceptions\/[0-9a-f-]{36}/i, list: "/compliance/exceptions", label: "Non-compliance register" },
+  { re: /^\/compliance\/registers\/[0-9a-f-]{36}/i, list: "/compliance", label: "Domain registers" },
   { re: /^\/compliance\/psc\/[0-9a-f-]{36}/i, list: "/compliance/psc", label: "PSC compliance" },
   { re: /^\/compliance\/psc\/commitments\/[0-9a-f-]{36}/i, list: "/compliance/psc", label: "PSC compliance" },
 ];

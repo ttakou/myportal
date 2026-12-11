@@ -392,12 +392,13 @@ const toException = (x: Row): Exception => ({
   permit_ref: (one(x.pm)?.ref as string) ?? null,
 });
 
-export async function listExceptions(f: { occurrenceId?: string; obligationId?: string; permitId?: string } = {}): Promise<Exception[]> {
+export async function listExceptions(f: { occurrenceId?: string; obligationId?: string; permitId?: string; registerItemId?: string } = {}): Promise<Exception[]> {
   const supabase = createClient();
   let q = supabase.from("cmp_exceptions").select(EXC_COLUMNS).order("detected_on", { ascending: false }).order("ref", { ascending: false }).limit(5000);
   if (f.occurrenceId) q = q.eq("occurrence_id", f.occurrenceId);
   if (f.obligationId) q = q.eq("obligation_id", f.obligationId);
   if (f.permitId) q = q.eq("permit_id", f.permitId);
+  if (f.registerItemId) q = q.eq("register_item_id", f.registerItemId);
   const { data } = await q;
   return ((data ?? []) as Row[]).map(toException);
 }
@@ -445,7 +446,7 @@ export async function listDueChanges(f: { occurrenceId?: string; pendingOnly?: b
 }
 
 /** Files on a permit, a non-compliance record, a PSC commitment or a contract. */
-export async function listContainerFiles(container: "permit" | "exception" | "commitment" | "contract", id: string) {
+export async function listContainerFiles(container: "permit" | "exception" | "commitment" | "contract" | "register", id: string) {
   if (!isUuid(id)) return [];
   const supabase = createClient();
   const { data } = await supabase
@@ -549,4 +550,61 @@ export async function getKpis(f: { from: string; to: string; department: string 
   const { data, error } = await supabase.rpc("cmp_kpis", { p_from: f.from, p_to: f.to, p_department: f.department, p_category: f.category, p_entity: f.entity, p_asset: f.asset, p_severity: f.severity });
   if (error || !data) return null;
   return data as import("./psc").Kpis;
+}
+
+// ---------------------------------------------------------------------------
+// Domain registers (stage 4a)
+// ---------------------------------------------------------------------------
+export interface RegisterItem {
+  id: string; ref: string; domain: string; kind: string; title: string; description: string | null; department: string;
+  owner_id: string | null; owner_name: string | null; deputy_id: string | null; deputy_name: string | null;
+  counterparty: string | null; counterparty_ref: string | null; agreement: string | null; contract_id: string | null; contract_ref: string | null;
+  asset: string | null; equipment_ref: string | null; period_label: string | null; due_date: string | null; expiry_date: string | null;
+  mandatory: boolean; severity: string; amount: number | null; currency: string | null; external_system: string | null; external_ref: string | null;
+  external_as_of: string | null; legal_ref: string | null; approval_required: boolean; approval_ref: string | null; approved_on: string | null;
+  outcome: string | null; obligation_id: string | null; obligation_ref: string | null; permit_id: string | null; permit_ref: string | null; restricted: boolean;
+  review_flag: string | null; flag_note: string | null; flagged_at: string | null; status: string; status_note: string | null;
+  submitted_by: string | null; submitted_by_name: string | null; submitted_at: string | null; verified_by_name: string | null; verified_at: string | null;
+  renewed_from_id: string | null; created_at: string;
+}
+const REGISTER_COLUMNS =
+  "*, o:profiles!cmp_register_items_owner_id_fkey(full_name, email), d:profiles!cmp_register_items_deputy_id_fkey(full_name, email), " +
+  "sb:profiles!cmp_register_items_submitted_by_fkey(full_name, email), vb:profiles!cmp_register_items_verified_by_fkey(full_name, email), " +
+  "k:cmp_contracts!cmp_register_items_contract_id_fkey(ref), ob:cmp_obligations!cmp_register_items_obligation_id_fkey(ref), pm:cmp_permits!cmp_register_items_permit_id_fkey(ref)";
+const toRegisterItem = (x: Row): RegisterItem => ({
+  ...(x as RegisterItem),
+  amount: num(x.amount),
+  owner_name: x.o ? personName(x.o) : null,
+  deputy_name: x.d ? personName(x.d) : null,
+  submitted_by_name: x.sb ? personName(x.sb) : null,
+  verified_by_name: x.vb ? personName(x.vb) : null,
+  contract_ref: one(x.k)?.ref ?? null,
+  obligation_ref: one(x.ob)?.ref ?? null,
+  permit_ref: one(x.pm)?.ref ?? null,
+});
+
+export async function listRegisterItems(domain: string): Promise<RegisterItem[]> {
+  const supabase = createClient();
+  const { data } = await supabase.from("cmp_register_items").select(REGISTER_COLUMNS).eq("domain", domain).order("ref", { ascending: false }).limit(5000);
+  return ((data ?? []) as Row[]).map(toRegisterItem);
+}
+
+export async function getRegisterItem(id: string): Promise<(RegisterItem & { history: RegisterItem[] }) | null> {
+  if (!isUuid(id)) return null;
+  const supabase = createClient();
+  const { data } = await supabase.from("cmp_register_items").select(REGISTER_COLUMNS).eq("id", id).maybeSingle();
+  if (!data) return null;
+  const row = data as Row;
+  const [prev, next] = await Promise.all([
+    row.renewed_from_id ? supabase.from("cmp_register_items").select(REGISTER_COLUMNS).eq("id", row.renewed_from_id) : Promise.resolve({ data: [] as Row[] }),
+    supabase.from("cmp_register_items").select(REGISTER_COLUMNS).eq("renewed_from_id", id),
+  ]);
+  return { ...toRegisterItem(row), history: [...((prev.data ?? []) as Row[]), ...((next.data ?? []) as Row[])].map(toRegisterItem) };
+}
+
+export interface RegisterKpi { domain: string; current: number; open: number; overdue: number; expired: number; expiring_60: number; flagged: number; awaiting_verification: number }
+export async function getRegisterKpis(department: string | null): Promise<RegisterKpi[]> {
+  const supabase = createClient();
+  const { data } = await supabase.rpc("cmp_register_kpis", { p_department: department });
+  return (data ?? []) as RegisterKpi[];
 }

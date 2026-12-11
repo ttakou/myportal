@@ -23,6 +23,13 @@ export type CmpCap =
   | "psc.view"
   | "psc.manage"
   | "psc.restricted"
+  | "domain.jv"
+  | "domain.finance"
+  | "domain.hse"
+  | "domain.third_party"
+  | "domain.equipment"
+  | "registers.manage"
+  | "registers.restricted"
   | "reports.view"
   | "reports.export"
   | "escalation.receive"
@@ -40,6 +47,13 @@ export const CMP_CAPS: { cap: CmpCap; label: string }[] = [
   { cap: "psc.view", label: "See PSC contracts & commitments (Assigned = own + grant departments)" },
   { cap: "psc.manage", label: "Register PSC commitments; verify, waive, mark not achieved" },
   { cap: "psc.restricted", label: "Open restricted contracts (partner information)" },
+  { cap: "domain.jv", label: "Partner & JV register (Assigned = own + grant departments)" },
+  { cap: "domain.finance", label: "Tax, customs & financial register" },
+  { cap: "domain.hse", label: "HSE & environmental register" },
+  { cap: "domain.third_party", label: "Third-party & contractor register" },
+  { cap: "domain.equipment", label: "Equipment & inspection register" },
+  { cap: "registers.manage", label: "Manage register items: terms, verify, flag, cancel (Assigned = grant departments)" },
+  { cap: "registers.restricted", label: "Open restricted register items (partner information)" },
   { cap: "reports.view", label: "Dashboards (Assigned = own + grant departments)" },
   { cap: "reports.export", label: "Export & report schedules (schedules need All)" },
   { cap: "escalation.receive", label: "Receive critical escalations" },
