@@ -12,7 +12,7 @@ export interface CmpNavItem {
   matchPrefix?: boolean;
 }
 
-export const MENU_CAPS = ["obligations.view", "obligations.edit", "sources.view", "evidence.verify", "psc.view", "domain.jv", "domain.finance", "domain.hse", "domain.third_party", "domain.equipment", "reports.view", "access.manage", "log.view"] as const satisfies readonly CmpCap[];
+export const MENU_CAPS = ["obligations.view", "obligations.edit", "sources.view", "evidence.verify", "psc.view", "domain.jv", "domain.finance", "domain.hse", "domain.third_party", "domain.equipment", "directives.view", "lc.view", "changes.view", "reports.view", "access.manage", "log.view"] as const satisfies readonly CmpCap[];
 export type CmpMenuLevels = Record<(typeof MENU_CAPS)[number], CmpLevel>;
 
 export function complianceSubmenu(l: CmpMenuLevels): CmpNavItem[] {
@@ -35,6 +35,9 @@ export function complianceSubmenu(l: CmpMenuLevels): CmpNavItem[] {
   }
   if (has("reports.view")) items.push({ section: "Assurance & monitoring", key: "reports", label: "Reports & dashboard", icon: "ChartColumn", href: "/compliance/reports", matchPrefix: true });
   if (has("psc.view")) items.push({ section: "Regulatory & contractual", key: "psc", label: "PSC compliance", icon: "Landmark", href: "/compliance/psc", matchPrefix: true });
+  if (has("changes.view")) items.push({ section: "Regulatory & contractual", key: "changes", label: "Regulatory change", icon: "GitCompareArrows", href: "/compliance/changes", matchPrefix: true });
+  if (has("directives.view")) items.push({ section: "Domain compliance", key: "directives", label: "Corporate directives", icon: "Network", href: "/compliance/directives", matchPrefix: true });
+  if (has("lc.view")) items.push({ section: "Domain compliance", key: "local-content", label: "Local content", icon: "Users", href: "/compliance/local-content", matchPrefix: true });
   const domains: [keyof CmpMenuLevels, string, string, string][] = [
     ["domain.jv", "jv", "Partner & JV", "Handshake"],
     ["domain.finance", "finance", "Tax, customs & finance", "Receipt"],

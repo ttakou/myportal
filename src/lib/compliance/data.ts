@@ -254,7 +254,7 @@ export async function getOccurrence(id: string): Promise<(OccurrenceRow & { obli
   };
 }
 
-export async function listFiles(container: "submission" | "source", ids: string[]): Promise<(CmpFile & { container_id: string })[]> {
+export async function listFiles(container: "submission" | "source" | "assignment", ids: string[]): Promise<(CmpFile & { container_id: string })[]> {
   if (!ids.length) return [];
   const supabase = createClient();
   const { data } = await supabase
@@ -446,7 +446,7 @@ export async function listDueChanges(f: { occurrenceId?: string; pendingOnly?: b
 }
 
 /** Files on a permit, a non-compliance record, a PSC commitment or a contract. */
-export async function listContainerFiles(container: "permit" | "exception" | "commitment" | "contract" | "register", id: string) {
+export async function listContainerFiles(container: "permit" | "exception" | "commitment" | "contract" | "register" | "assignment" | "lc_indicator" | "change", id: string) {
   if (!isUuid(id)) return [];
   const supabase = createClient();
   const { data } = await supabase
@@ -607,4 +607,152 @@ export async function getRegisterKpis(department: string | null): Promise<Regist
   const supabase = createClient();
   const { data } = await supabase.rpc("cmp_register_kpis", { p_department: department });
   return (data ?? []) as RegisterKpi[];
+}
+
+// ---------------------------------------------------------------------------
+// Corporate directives (stage 4b)
+// ---------------------------------------------------------------------------
+export interface Assignment {
+  id: string; ref: string; source_id: string; source_ref: string; source_title: string; category: string; requirement: string; department: string;
+  owner_id: string | null; owner_name: string | null; due_date: string | null; status: string; status_note: string | null;
+  submitted_by: string | null; submitted_by_name: string | null; submitted_at: string | null; verified_by_name: string | null; verified_at: string | null; created_at: string;
+}
+const ASSIGNMENT_COLUMNS =
+  "*, s:cmp_sources!cmp_directive_assignments_source_id_fkey(ref, title), o:profiles!cmp_directive_assignments_owner_id_fkey(full_name, email), " +
+  "sb:profiles!cmp_directive_assignments_submitted_by_fkey(full_name, email), vb:profiles!cmp_directive_assignments_verified_by_fkey(full_name, email)";
+const toAssignment = (x: Row): Assignment => ({
+  ...(x as Assignment),
+  source_ref: String(one(x.s)?.ref ?? ""),
+  source_title: String(one(x.s)?.title ?? ""),
+  owner_name: x.o ? personName(x.o) : null,
+  submitted_by_name: x.sb ? personName(x.sb) : null,
+  verified_by_name: x.vb ? personName(x.vb) : null,
+});
+
+export async function listAssignments(f: { sourceId?: string } = {}): Promise<Assignment[]> {
+  const supabase = createClient();
+  let q = supabase.from("cmp_directive_assignments").select(ASSIGNMENT_COLUMNS).order("department").order("ref").limit(5000);
+  if (f.sourceId) {
+    if (!isUuid(f.sourceId)) return [];
+    q = q.eq("source_id", f.sourceId);
+  }
+  const { data } = await q;
+  return ((data ?? []) as Row[]).map(toAssignment);
+}
+
+// ---------------------------------------------------------------------------
+// Local content (stage 4b)
+// ---------------------------------------------------------------------------
+export interface LcIndicator {
+  id: string; ref: string; code: string; name: string; category: string; unit: string; direction: string; definition: string; eligibility: string | null;
+  data_source: string | null; clause_id: string | null; clause_ref: string | null; department: string; owner_id: string | null; owner_name: string | null;
+  status: string; validated_by_name: string | null; validated_at: string | null; created_by: string | null; created_at: string;
+}
+export interface LcTarget { id: string; indicator_id: string; period_label: string; period_start: string | null; period_end: string | null; target: number; note: string | null }
+export interface LcMeasurement {
+  id: string; indicator_id: string; period_label: string; actual: number; numerator: number | null; denominator: number | null; source_ref: string | null; imported: boolean;
+  status: string; submitted_by: string | null; submitted_by_name: string | null; submitted_at: string; reviewed_by_name: string | null; reviewed_at: string | null; review_note: string | null;
+}
+const LC_COLUMNS = "*, cl:cmp_source_clauses!cmp_lc_indicators_clause_id_fkey(clause_ref), o:profiles!cmp_lc_indicators_owner_id_fkey(full_name, email), v:profiles!cmp_lc_indicators_validated_by_fkey(full_name, email)";
+const toLc = (x: Row): LcIndicator => ({ ...(x as LcIndicator), clause_ref: one(x.cl)?.clause_ref ?? null, owner_name: x.o ? personName(x.o) : null, validated_by_name: x.v ? personName(x.v) : null });
+const toTarget = (x: Row): LcTarget => ({ ...(x as LcTarget), target: Number(x.target) });
+const toMeasurement = (x: Row): LcMeasurement => ({
+  ...(x as LcMeasurement),
+  actual: Number(x.actual),
+  numerator: num(x.numerator),
+  denominator: num(x.denominator),
+  submitted_by_name: x.sb ? personName(x.sb) : null,
+  reviewed_by_name: x.rb ? personName(x.rb) : null,
+});
+const MEASUREMENT_COLUMNS = "*, sb:profiles!cmp_lc_measurements_submitted_by_fkey(full_name, email), rb:profiles!cmp_lc_measurements_reviewed_by_fkey(full_name, email)";
+
+export async function listLcIndicators(): Promise<(LcIndicator & { targets: LcTarget[]; measurements: LcMeasurement[] })[]> {
+  const supabase = createClient();
+  const [{ data: ind }, { data: tg }, { data: ms }] = await Promise.all([
+    supabase.from("cmp_lc_indicators").select(LC_COLUMNS).order("code").limit(1000),
+    supabase.from("cmp_lc_targets").select("*").order("period_label").limit(10000),
+    supabase.from("cmp_lc_measurements").select(MEASUREMENT_COLUMNS).order("submitted_at", { ascending: false }).limit(20000),
+  ]);
+  const targets = ((tg ?? []) as Row[]).map(toTarget);
+  const measurements = ((ms ?? []) as Row[]).map(toMeasurement);
+  return ((ind ?? []) as Row[]).map((x) => {
+    const i = toLc(x);
+    return { ...i, targets: targets.filter((t) => t.indicator_id === i.id), measurements: measurements.filter((m) => m.indicator_id === i.id) };
+  });
+}
+
+export async function getLcIndicator(id: string): Promise<(LcIndicator & { targets: LcTarget[]; measurements: LcMeasurement[] }) | null> {
+  if (!isUuid(id)) return null;
+  const supabase = createClient();
+  const { data } = await supabase.from("cmp_lc_indicators").select(LC_COLUMNS).eq("id", id).maybeSingle();
+  if (!data) return null;
+  const [{ data: tg }, { data: ms }] = await Promise.all([
+    supabase.from("cmp_lc_targets").select("*").eq("indicator_id", id).order("period_label"),
+    supabase.from("cmp_lc_measurements").select(MEASUREMENT_COLUMNS).eq("indicator_id", id).order("submitted_at", { ascending: false }),
+  ]);
+  return { ...toLc(data as Row), targets: ((tg ?? []) as Row[]).map(toTarget), measurements: ((ms ?? []) as Row[]).map(toMeasurement) };
+}
+
+// ---------------------------------------------------------------------------
+// Regulatory change (stage 4b)
+// ---------------------------------------------------------------------------
+export interface RegChange {
+  id: string; ref: string; title: string; change_source: string | null; source_id: string | null; source_ref: string | null; previous_source_id: string | null; previous_source_ref: string | null;
+  published_on: string | null; effective_date: string | null; transition_end: string | null; summary: string | null; applicability: string; impact: string | null; gap: string | null;
+  department: string; owner_id: string | null; owner_name: string | null; approver_id: string | null; approver_name: string | null; status: string;
+  closed_by_name: string | null; closed_at: string | null; closure_note: string | null; created_by: string | null; created_at: string;
+}
+export interface ChangeImpact { id: string; obligation_id: string; obligation_ref: string; obligation_title: string; obligation_version: number; obligation_status: string; version_at_link: number; review: string; note: string | null; reviewed_by_name: string | null; reviewed_at: string | null }
+export interface ChangeAction { id: string; title: string; owner_id: string | null; owner_name: string | null; due_date: string | null; status: string; done_note: string | null; done_at: string | null; verified_by_name: string | null; verified_at: string | null }
+
+const CHANGE_COLUMNS =
+  "*, s:cmp_sources!cmp_reg_changes_source_id_fkey(ref), ps:cmp_sources!cmp_reg_changes_previous_source_id_fkey(ref), o:profiles!cmp_reg_changes_owner_id_fkey(full_name, email), " +
+  "a:profiles!cmp_reg_changes_approver_id_fkey(full_name, email), cb:profiles!cmp_reg_changes_closed_by_fkey(full_name, email)";
+const toChange = (x: Row): RegChange => ({
+  ...(x as RegChange),
+  source_ref: one(x.s)?.ref ?? null,
+  previous_source_ref: one(x.ps)?.ref ?? null,
+  owner_name: x.o ? personName(x.o) : null,
+  approver_name: x.a ? personName(x.a) : null,
+  closed_by_name: x.cb ? personName(x.cb) : null,
+});
+
+export async function listChanges(): Promise<(RegChange & { pending_impacts: number; open_actions: number })[]> {
+  const supabase = createClient();
+  const [{ data }, { data: im }, { data: ac }] = await Promise.all([
+    supabase.from("cmp_reg_changes").select(CHANGE_COLUMNS).order("ref", { ascending: false }).limit(2000),
+    supabase.from("cmp_change_impacts").select("change_id, review").limit(20000),
+    supabase.from("cmp_change_actions").select("change_id, status").limit(20000),
+  ]);
+  const imps = (im ?? []) as Row[];
+  const acts = (ac ?? []) as Row[];
+  return ((data ?? []) as Row[]).map((x) => {
+    const c = toChange(x);
+    return { ...c, pending_impacts: imps.filter((i) => i.change_id === c.id && i.review === "pending").length, open_actions: acts.filter((a) => a.change_id === c.id && !["verified", "cancelled"].includes(String(a.status))).length };
+  });
+}
+
+export async function getChange(id: string): Promise<(RegChange & { impacts: ChangeImpact[]; actions: ChangeAction[] }) | null> {
+  if (!isUuid(id)) return null;
+  const supabase = createClient();
+  const { data } = await supabase.from("cmp_reg_changes").select(CHANGE_COLUMNS).eq("id", id).maybeSingle();
+  if (!data) return null;
+  const [{ data: im }, { data: ac }] = await Promise.all([
+    supabase.from("cmp_change_impacts").select("*, ob:cmp_obligations!cmp_change_impacts_obligation_id_fkey(ref, title, version, status), rb:profiles!cmp_change_impacts_reviewed_by_fkey(full_name, email)").eq("change_id", id).order("created_at"),
+    supabase.from("cmp_change_actions").select("*, o:profiles!cmp_change_actions_owner_id_fkey(full_name, email), vb:profiles!cmp_change_actions_verified_by_fkey(full_name, email)").eq("change_id", id).order("created_at"),
+  ]);
+  return {
+    ...toChange(data as Row),
+    impacts: ((im ?? []) as Row[]).map((i) => {
+      const ob = one(i.ob) ?? {};
+      return { ...(i as ChangeImpact), obligation_ref: String(ob.ref ?? "(restricted)"), obligation_title: String(ob.title ?? ""), obligation_version: Number(ob.version ?? 0), obligation_status: String(ob.status ?? ""), reviewed_by_name: i.rb ? personName(i.rb) : null };
+    }),
+    actions: ((ac ?? []) as Row[]).map((a) => ({ ...(a as ChangeAction), owner_name: a.o ? personName(a.o) : null, verified_by_name: a.vb ? personName(a.vb) : null })),
+  };
+}
+
+export async function listChangeApprovers(): Promise<{ id: string; name: string }[]> {
+  const supabase = createClient();
+  const { data } = await supabase.rpc("cmp_change_approvers");
+  return ((data ?? []) as Row[]).map((r) => ({ id: String(r.profile_id), name: String(r.name) }));
 }
