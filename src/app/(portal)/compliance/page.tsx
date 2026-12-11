@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { cmpLog, level, requireCmp } from "@/lib/compliance/access";
-import { getSettings, listObligations, listOccurrences } from "@/lib/compliance/data";
+import { getSettings, listDueChanges, listExceptions, listMyActions, listObligations, listOccurrences, listPermits } from "@/lib/compliance/data";
+import { permitFlag } from "@/lib/compliance/stage2";
 import { computeKpis, deadlineFlag, openStatus } from "@/lib/compliance/rules";
 import { alertTone, StatTile, type TileTone } from "@/components/ui/stat-tile";
 import { Card, Flag, fmtDate, OccurrenceStatus, SeverityBadge, today as todayIn } from "./_components/ui";
@@ -12,10 +13,14 @@ const target = (x: number | null, goal: number, watch: number): TileTone => (x =
 export default async function ComplianceOverview() {
   const access = await requireCmp("/compliance");
   const seesObligations = level(access, "obligations.view") !== "none";
-  const [obligations, occurrences, settings] = await Promise.all([
+  const [obligations, occurrences, settings, permits, exceptions, dueChanges, myActions] = await Promise.all([
     seesObligations ? listObligations() : Promise.resolve([]),
     seesObligations ? listOccurrences() : Promise.resolve([]),
     getSettings(),
+    seesObligations ? listPermits() : Promise.resolve([]),
+    seesObligations ? listExceptions() : Promise.resolve([]),
+    level(access, "obligations.approve") !== "none" ? listDueChanges({ pendingOnly: true }) : Promise.resolve([]),
+    listMyActions(access.userId),
   ]);
   await cmpLog("view", "dashboard", null, null, "Opened the compliance overview");
   const today = todayIn();
@@ -28,6 +33,10 @@ export default async function ComplianceOverview() {
   const active = obligations.filter((o) => o.status === "active");
   const pending = obligations.filter((o) => o.status === "pending_validation");
   const review = obligations.filter((o) => o.review_required && !["retired", "not_applicable", "superseded"].includes(o.status));
+  const openNc = exceptions.filter((e) => !["closed", "cancelled"].includes(e.status));
+  const flags = permits.map((p) => permitFlag(p, today));
+  const permitAttention = flags.filter((f) => ["expired", "renewal_due", "expiring"].includes(f)).length;
+  const permitsExpired = flags.filter((f) => f === "expired").length;
 
   const list = (rows: typeof occurrences, empty: string) => (
     <ul className="divide-y text-sm">
@@ -62,6 +71,24 @@ export default async function ComplianceOverview() {
             <StatTile label="Overdue activities" value={k.overdue} note={`${k.completedLate} completed late so far`} tone={alertTone(k.overdue, "warn")} href="/compliance/calendar?view=overdue" />
             <StatTile label="Awaiting verification" value={toVerify.length} note="submitted evidence to check" tone={toVerify.length ? "watch" : "good"} href="/compliance/calendar?view=verify" />
           </div>
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <StatTile size="md" label="Open non-compliance" value={openNc.length} note={`${openNc.filter((e) => e.severity === "critical").length} critical`} tone={alertTone(openNc.length, openNc.some((e) => e.severity === "critical") ? "bad" : "warn")} href="/compliance/exceptions" />
+            <StatTile size="md" label="Permits needing attention" value={permitAttention} note="expired, renewal due or expiring in 90 days" tone={alertTone(permitAttention, permitsExpired ? "bad" : "watch")} href="/compliance/permits?view=attention" />
+            <StatTile size="md" label="My corrective actions" value={myActions.length} note="open or awaiting verification" tone={myActions.length ? "people" : "good"} href="/compliance/exceptions?view=mine" />
+            <StatTile size="md" label="Date changes to approve" value={dueChanges.length} note="due-date requests" tone={dueChanges.length ? "watch" : "good"} />
+          </div>
+          {dueChanges.length > 0 && (
+            <Card title={`Due-date changes awaiting approval · ${dueChanges.length}`}>
+              <ul className="divide-y text-sm">
+                {dueChanges.map((d) => (
+                  <li key={d.id} className="flex flex-wrap justify-between gap-2 py-1.5">
+                    <Link href={`/compliance/occurrences/${d.occurrence_id}`} className="hover:underline">{d.obligation_ref} · {d.period_label}: {fmtDate(d.from_date)} → {fmtDate(d.to_date)}</Link>
+                    <span className="text-xs text-muted-foreground">asked by {d.requested_by_name}</span>
+                  </li>
+                ))}
+              </ul>
+            </Card>
+          )}
           <div className="grid gap-4 lg:grid-cols-2">
             <Card title={`Overdue · ${overdue.length}`}>{list(overdue, "Nothing overdue.")}</Card>
             <Card title={`Due in the next ${settings.dueSoonDays} days · ${soon.length}`}>{list(soon, "Nothing due soon.")}</Card>

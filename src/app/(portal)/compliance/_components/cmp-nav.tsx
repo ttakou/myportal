@@ -9,6 +9,8 @@ const WORKSPACES: { re: RegExp; list: string; label: string }[] = [
   { re: /^\/compliance\/obligations\/[0-9a-f-]{36}/i, list: "/compliance/obligations", label: "Obligations register" },
   { re: /^\/compliance\/occurrences\/[0-9a-f-]{36}/i, list: "/compliance/calendar", label: "Calendar & deadlines" },
   { re: /^\/compliance\/sources\/[0-9a-f-]{36}/i, list: "/compliance/sources", label: "Legal & regulatory register" },
+  { re: /^\/compliance\/permits\/[0-9a-f-]{36}/i, list: "/compliance/permits", label: "Licenses & permits" },
+  { re: /^\/compliance\/exceptions\/[0-9a-f-]{36}/i, list: "/compliance/exceptions", label: "Non-compliance register" },
 ];
 
 export function CmpNav({ items }: { items: { href: string; label: string }[] }) {

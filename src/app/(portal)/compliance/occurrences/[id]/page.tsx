@@ -1,7 +1,9 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { cmpLog, level, requireCmp } from "@/lib/compliance/access";
-import { getObligation, getOccurrence, getSettings } from "@/lib/compliance/data";
+import { getObligation, getOccurrence, getSettings, listDueChanges, listExceptions, listMembers } from "@/lib/compliance/data";
+import { EXCEPTION_STATUS_LABEL } from "@/lib/compliance/stage2";
+import { DueChangeDecision, DueChangeRequest, ExceptionForm } from "../../_components/stage2-forms";
 import { deadlineFlag, FLAG_LABEL } from "@/lib/compliance/rules";
 import { formatBytes } from "@/lib/legal/documents";
 import { Card, Flag, fmtDate, fmtDateTime, OccurrenceStatus, SeverityBadge, today as todayIn } from "../../_components/ui";
@@ -17,14 +19,17 @@ export default async function OccurrenceWorkspace({ params }: { params: Promise<
     notFound();
   }
   await cmpLog("view", "cmp_occurrences", c.id, c.obligation_ref, `Opened ${c.period_label}`);
-  const [settings, detail] = await Promise.all([getSettings(), getObligation(c.obligation_id)]);
+  const [settings, detail, dueChanges, exceptions, members] = await Promise.all([getSettings(), getObligation(c.obligation_id), listDueChanges({ occurrenceId: c.id }), listExceptions({ occurrenceId: c.id }), listMembers()]);
   const o = c.obligation;
   const me = access.userId;
   const actor = [o.owner_id, o.deputy_id].includes(me) || level(access, "obligations.approve") === "all";
   const verifyLevel = level(access, "evidence.verify");
   const pending = c.submissions.find((s) => s.status === "pending");
   const canVerify = !!pending && (verifyLevel === "all" || (verifyLevel === "assigned" && o.reviewer_id === me)) && pending.submitted_by !== me && !(o.severity === "critical" && [o.owner_id, o.deputy_id].includes(me));
-  const open = ["scheduled", "in_progress", "rejected"].includes(c.status);
+  const open = ["scheduled", "in_progress", "rejected", "non_compliant"].includes(c.status);
+  const pendingChange = dueChanges.find((d) => d.status === "pending");
+  const canApproveDates = level(access, "obligations.approve") !== "none";
+  const canReport = actor || level(access, "obligations.edit") !== "none";
   const today = todayIn();
   const flag = deadlineFlag(c, today, settings.dueSoonDays);
 
@@ -116,6 +121,39 @@ export default async function OccurrenceWorkspace({ params }: { params: Promise<
               ))}
               {!detail?.clauses.length && <li className="text-muted-foreground">No clause linked.</li>}
             </ul>
+          </Card>
+          <Card title={`Non-compliance · ${exceptions.length}`}>
+            <ul className="space-y-1 text-sm">
+              {exceptions.map((e) => <li key={e.id}><Link href={`/compliance/exceptions/${e.id}`} className="hover:underline">{e.ref} · {e.title}</Link> <span className="text-xs text-muted-foreground">{EXCEPTION_STATUS_LABEL[e.status]}</span></li>)}
+              {exceptions.length === 0 && <li className="text-muted-foreground">None recorded.</li>}
+            </ul>
+            {canReport && c.status !== "cancelled" && (
+              <details className="mt-3">
+                <summary className="cursor-pointer text-sm underline">Report non-compliance</summary>
+                <div className="mt-3"><ExceptionForm context={{ occurrenceId: c.id, label: `${o.ref} · ${c.period_label}`, department: o.department, severity: o.severity }} people={members.map((m) => ({ id: m.id, name: m.name }))} departments={settings.departments} /></div>
+              </details>
+            )}
+          </Card>
+          <Card title="Due date">
+            {pendingChange ? (
+              <div className="space-y-2 text-sm">
+                <p>
+                  <strong>{pendingChange.requested_by_name}</strong> asks to move the due date from {fmtDate(pendingChange.from_date)} to <strong>{fmtDate(pendingChange.to_date)}</strong>: {pendingChange.reason}
+                </p>
+                {canApproveDates && pendingChange.requested_by !== me ? <DueChangeDecision occurrenceId={c.id} changeId={pendingChange.id} /> : <p className="text-xs text-muted-foreground">Awaiting a coordinator&apos;s approval.</p>}
+              </div>
+            ) : open && actor ? (
+              <DueChangeRequest occurrenceId={c.id} />
+            ) : (
+              <p className="text-sm text-muted-foreground">No change pending.</p>
+            )}
+            {dueChanges.filter((d) => d.status !== "pending").length > 0 && (
+              <ul className="mt-3 space-y-1 text-xs text-muted-foreground">
+                {dueChanges.filter((d) => d.status !== "pending").map((d) => (
+                  <li key={d.id}>{fmtDate(d.from_date)} → {fmtDate(d.to_date)} · {d.status} by {d.decided_by_name ?? "—"}{d.decided_at ? `, ${fmtDateTime(d.decided_at)}` : ""} · asked by {d.requested_by_name}: {d.reason}{d.decision_note ? ` (${d.decision_note})` : ""}</li>
+                ))}
+              </ul>
+            )}
           </Card>
           <Card title="Deadline history">
             <ul className="space-y-1 text-xs">

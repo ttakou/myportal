@@ -15,7 +15,7 @@ export const dynamic = "force-dynamic";
 export default async function ComplianceLayout({ children }: { children: React.ReactNode }) {
   const access = await requireCmp("/compliance");
   const levels = Object.fromEntries(MENU_CAPS.map((c) => [c, level(access, c)])) as CmpMenuLevels;
-  const items = complianceSubmenu(levels).filter((i) => i.key !== "obligation-new");
+  const items = complianceSubmenu(levels).filter((i) => i.key !== "obligation-new" && i.key !== "import");
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center gap-3 print:hidden">

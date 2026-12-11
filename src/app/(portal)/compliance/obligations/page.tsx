@@ -33,7 +33,12 @@ export default async function ObligationsRegister({ searchParams }: { searchPara
           <h1 className="text-2xl font-semibold tracking-tight">Obligations register</h1>
           <p className="text-sm text-muted-foreground">One approved inventory: each obligation comes from a source clause, has an owner, a reviewer and a schedule that generates its activities.</p>
         </div>
-        {level(access, "obligations.edit") !== "none" && <Link href="/compliance/obligations/new" className={buttonVariants()}><Plus className="h-4 w-4" /> New obligation</Link>}
+        {level(access, "obligations.edit") !== "none" && (
+          <span className="flex gap-2">
+            <Link href="/compliance/obligations/import" className={buttonVariants({ variant: "outline" })}>Import from Excel</Link>
+            <Link href="/compliance/obligations/new" className={buttonVariants()}><Plus className="h-4 w-4" /> New obligation</Link>
+          </span>
+        )}
       </div>
       <form className="flex flex-wrap items-end gap-2 rounded-lg border bg-card p-3" action="/compliance/obligations">
         <input name="q" defaultValue={sp.q ?? ""} placeholder="Search reference, title, owner…" className={`${field} min-w-[14rem] flex-1`} />

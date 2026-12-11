@@ -206,7 +206,7 @@ export function MfaToggle({ roleKey, value, locked }: { roleKey: string; value: 
   );
 }
 
-export function SettingsForm({ initial }: { initial: { departments: string[]; categories: string[]; entities: string[]; assets: string[]; reminderDays: number[]; dueSoonDays: number; horizonMonths: number } }) {
+export function SettingsForm({ initial }: { initial: { departments: string[]; categories: string[]; entities: string[]; assets: string[]; reminderDays: number[]; dueSoonDays: number; horizonMonths: number; autoExceptionAfterDays: number; autoExceptionSeverities: string[] } }) {
   const router = useRouter();
   const [v, setV] = useState({
     departments: initial.departments.join("\n"),
@@ -216,7 +216,9 @@ export function SettingsForm({ initial }: { initial: { departments: string[]; ca
     reminderDays: initial.reminderDays.join(", "),
     dueSoonDays: String(initial.dueSoonDays),
     horizonMonths: String(initial.horizonMonths),
+    autoDays: String(initial.autoExceptionAfterDays),
   });
+  const [autoSev, setAutoSev] = useState<string[]>(initial.autoExceptionSeverities);
   const [msg, setMsg] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const ta = "w-full rounded-md border bg-background px-2 py-1.5 text-sm";
@@ -235,6 +237,11 @@ export function SettingsForm({ initial }: { initial: { departments: string[]; ca
         <label className="flex flex-col gap-1 text-xs text-muted-foreground">Reminder days before a deadline<input value={v.reminderDays} onChange={(e) => setV({ ...v, reminderDays: e.target.value })} className={field} /></label>
         <label className="flex flex-col gap-1 text-xs text-muted-foreground">“Due soon” window (days)<input type="number" min={1} max={180} value={v.dueSoonDays} onChange={(e) => setV({ ...v, dueSoonDays: e.target.value })} className={field} /></label>
         <label className="flex flex-col gap-1 text-xs text-muted-foreground">Planning horizon (months of activities generated)<input type="number" min={1} max={36} value={v.horizonMonths} onChange={(e) => setV({ ...v, horizonMonths: e.target.value })} className={field} /></label>
+        <label className="flex flex-col gap-1 text-xs text-muted-foreground">Missed deadline becomes a non-compliance after (days)<input type="number" min={0} max={365} value={v.autoDays} onChange={(e) => setV({ ...v, autoDays: e.target.value })} className={field} /></label>
+        <fieldset className="flex flex-col gap-1 text-xs text-muted-foreground">
+          <legend>…for obligations of severity</legend>
+          <span className="flex flex-wrap gap-2">{["low", "medium", "high", "critical"].map((s) => <label key={s} className="flex items-center gap-1"><input type="checkbox" checked={autoSev.includes(s)} onChange={(e) => setAutoSev(e.target.checked ? [...autoSev, s] : autoSev.filter((x) => x !== s))} />{s}</label>)}</span>
+        </fieldset>
         <div className="flex items-end gap-3">
           <Button
             type="button"
@@ -243,7 +250,7 @@ export function SettingsForm({ initial }: { initial: { departments: string[]; ca
             onClick={() =>
               start(async () => {
                 const lines = (s: string) => s.split("\n");
-                const r = await saveSettings({ departments: lines(v.departments), categories: lines(v.categories), entities: lines(v.entities), assets: lines(v.assets), reminderDays: v.reminderDays, dueSoonDays: Number(v.dueSoonDays), horizonMonths: Number(v.horizonMonths) });
+                const r = await saveSettings({ departments: lines(v.departments), categories: lines(v.categories), entities: lines(v.entities), assets: lines(v.assets), reminderDays: v.reminderDays, dueSoonDays: Number(v.dueSoonDays), horizonMonths: Number(v.horizonMonths), autoExceptionAfterDays: Number(v.autoDays), autoExceptionSeverities: autoSev });
                 setMsg(r.ok ? "Saved." : r.error ?? "Could not save.");
                 if (r.ok) router.refresh();
               })
