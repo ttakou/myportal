@@ -12,7 +12,7 @@ export interface CmpNavItem {
   matchPrefix?: boolean;
 }
 
-export const MENU_CAPS = ["obligations.view", "obligations.edit", "sources.view", "evidence.verify", "reports.view", "access.manage", "log.view"] as const satisfies readonly CmpCap[];
+export const MENU_CAPS = ["obligations.view", "obligations.edit", "sources.view", "evidence.verify", "psc.view", "reports.view", "access.manage", "log.view"] as const satisfies readonly CmpCap[];
 export type CmpMenuLevels = Record<(typeof MENU_CAPS)[number], CmpLevel>;
 
 export function complianceSubmenu(l: CmpMenuLevels): CmpNavItem[] {
@@ -33,6 +33,8 @@ export function complianceSubmenu(l: CmpMenuLevels): CmpNavItem[] {
       { section: "Assurance & monitoring", key: "exceptions", label: "Non-compliance & actions", icon: "TriangleAlert", href: "/compliance/exceptions", matchPrefix: true },
     );
   }
+  if (has("reports.view")) items.push({ section: "Assurance & monitoring", key: "reports", label: "Reports & dashboard", icon: "ChartColumn", href: "/compliance/reports", matchPrefix: true });
+  if (has("psc.view")) items.push({ section: "Regulatory & contractual", key: "psc", label: "PSC compliance", icon: "Landmark", href: "/compliance/psc", matchPrefix: true });
   if (has("sources.view")) items.push({ section: "Regulatory & contractual", key: "sources", label: "Legal & regulatory register", icon: "BookOpenText", href: "/compliance/sources", matchPrefix: true });
   if (l["access.manage"] === "all") items.push({ section: "Administration", key: "access", label: "Access & settings", icon: "KeyRound", href: "/compliance/access" });
   if (l["log.view"] === "all") items.push({ section: "Administration", key: "trail", label: "Audit trail", icon: "History", href: "/compliance/trail" });

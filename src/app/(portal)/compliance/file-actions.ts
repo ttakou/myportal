@@ -15,13 +15,13 @@ import { MAX_BYTES, mimeOf, precheck, safeName, sniff } from "@/lib/legal/docume
  */
 
 const BUCKET = "compliance-docs";
-type Container = "submission" | "source" | "permit" | "exception";
+type Container = "submission" | "source" | "permit" | "exception" | "commitment" | "contract";
 const NOT_ALLOWED: ActionResult = { ok: false, error: "Not allowed." };
 const isUuid = (s: unknown): s is string => typeof s === "string" && /^[0-9a-f-]{36}$/i.test(s);
 
 async function allowed(container: string, id: string): Promise<string | null> {
   const a = await getCmpAccess();
-  if (!a.member || !["submission", "source", "permit", "exception"].includes(container) || !isUuid(id)) return null;
+  if (!a.member || !["submission", "source", "permit", "exception", "commitment", "contract"].includes(container) || !isUuid(id)) return null;
   const supabase = createClient();
   const { data: ok } = await supabase.rpc("cmp_file_can_add", { p_container: container, p_id: id });
   if (!ok) return null;

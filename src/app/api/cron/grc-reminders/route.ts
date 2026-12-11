@@ -50,5 +50,8 @@ export async function GET(request: Request) {
   if (excErr) return NextResponse.json({ ok: false, permits: permits ?? 0, error: excErr.message }, { status: 500 });
   const { data: actionsDue, error: actErr } = await admin.rpc("cmp_action_reminders", { p_today: today });
   if (actErr) return NextResponse.json({ ok: false, exceptions: exceptions ?? 0, error: actErr.message }, { status: 500 });
-  return NextResponse.json({ ok: true, sent: data ?? 0, reports: reports ?? 0, legal: legal ?? 0, advice: advice ?? 0, corporate: corporate ?? 0, registers: registers ?? 0, generated: generated ?? 0, compliance: compliance ?? 0, permits: permits ?? 0, exceptions: exceptions ?? 0, actionsDue: actionsDue ?? 0 });
+  // MyCompliance scheduled report notices (a link only; figures are computed for each reader).
+  const { data: cmpReports, error: cmpRepErr } = await admin.rpc("cmp_send_report_digests", { p_today: today });
+  if (cmpRepErr) return NextResponse.json({ ok: false, actionsDue: actionsDue ?? 0, error: cmpRepErr.message }, { status: 500 });
+  return NextResponse.json({ ok: true, sent: data ?? 0, reports: reports ?? 0, legal: legal ?? 0, advice: advice ?? 0, corporate: corporate ?? 0, registers: registers ?? 0, generated: generated ?? 0, compliance: compliance ?? 0, permits: permits ?? 0, exceptions: exceptions ?? 0, actionsDue: actionsDue ?? 0, complianceReports: cmpReports ?? 0 });
 }

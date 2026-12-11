@@ -6,7 +6,7 @@ import { fmtDateTime } from "../_components/ui";
 
 type SP = Promise<Record<string, string | undefined>>;
 
-const EVENTS = ["create", "update", "delete", "view", "workflow", "access_denied"];
+const EVENTS = ["create", "update", "delete", "view", "workflow", "export", "access_denied"];
 const ENTITIES: Record<string, string> = {
   cmp_obligations: "Obligation",
   cmp_obligation_clauses: "Obligation ↔ clause",
@@ -20,6 +20,10 @@ const ENTITIES: Record<string, string> = {
   cmp_exceptions: "Non-compliance",
   cmp_actions: "Corrective action",
   cmp_due_changes: "Due-date change",
+  cmp_contracts: "PSC / contract",
+  cmp_commitments: "PSC commitment",
+  cmp_report_schedules: "Report schedule",
+  reports: "Reports & exports",
   cmp_access: "Access grant",
   cmp_roles: "Role",
   cmp_settings: "Settings",

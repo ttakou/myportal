@@ -20,6 +20,9 @@ export type CmpCap =
   | "sources.manage"
   | "sources.validate"
   | "evidence.verify"
+  | "psc.view"
+  | "psc.manage"
+  | "psc.restricted"
   | "reports.view"
   | "reports.export"
   | "escalation.receive"
@@ -34,8 +37,11 @@ export const CMP_CAPS: { cap: CmpCap; label: string }[] = [
   { cap: "sources.manage", label: "Register sources and clauses" },
   { cap: "sources.validate", label: "Approve applicability / interpretation (Legal)" },
   { cap: "evidence.verify", label: "Verify evidence (Assigned = where named reviewer)" },
-  { cap: "reports.view", label: "Dashboards" },
-  { cap: "reports.export", label: "Export" },
+  { cap: "psc.view", label: "See PSC contracts & commitments (Assigned = own + grant departments)" },
+  { cap: "psc.manage", label: "Register PSC commitments; verify, waive, mark not achieved" },
+  { cap: "psc.restricted", label: "Open restricted contracts (partner information)" },
+  { cap: "reports.view", label: "Dashboards (Assigned = own + grant departments)" },
+  { cap: "reports.export", label: "Export & report schedules (schedules need All)" },
   { cap: "escalation.receive", label: "Receive critical escalations" },
   { cap: "access.manage", label: "Manage access list & settings" },
   { cap: "log.view", label: "Read audit trail" },
