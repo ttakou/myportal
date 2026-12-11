@@ -22,6 +22,8 @@ import { getGrcAccess, level as grcLevel, type GrcAccess } from "@/lib/grc/acces
 import { grcSubmenu, type GrcMenuLevels } from "@/app/(portal)/grc/_components/grc-views";
 import { getLegalAccess, level as legalLevel, type LegalAccess } from "@/lib/legal/access";
 import { legalSubmenu, MENU_CAPS as LEGAL_MENU_CAPS, type LegalMenuLevels } from "@/app/(portal)/legal/_components/legal-views";
+import { getCmpAccess, level as cmpLevel, type CmpAccess } from "@/lib/compliance/access";
+import { complianceSubmenu, MENU_CAPS as CMP_MENU_CAPS, type CmpMenuLevels } from "@/app/(portal)/compliance/_components/cmp-views";
 import { NavLinks, type NavLink } from "./nav-links";
 
 /**
@@ -39,7 +41,7 @@ export async function Sidebar({
   brandName?: string;
   logoUrl?: string | null;
 }) {
-  const [services, access, isManager, isTrainingAdmin, perms, isSavingsApprover, myDriver, approvalAccess, shuttlesOn, grc, legal] = await Promise.all([
+  const [services, access, isManager, isTrainingAdmin, perms, isSavingsApprover, myDriver, approvalAccess, shuttlesOn, grc, legal, cmp] = await Promise.all([
     getActiveServices(),
     getAccess(),
     hasDirectReports(),
@@ -53,6 +55,8 @@ export async function Sidebar({
     getGrcAccess().catch((): GrcAccess => ({ userId: "", member: false, roles: [], grants: [] })),
     // Same for MyLegal: its own access list only.
     getLegalAccess().catch((): LegalAccess => ({ userId: "", member: false, roles: [], grants: [] })),
+    // And MyCompliance: its own access list only.
+    getCmpAccess().catch((): CmpAccess => ({ userId: "", member: false, roles: [], departments: [], grants: [] })),
   ]);
   // Full offshore managers drive the admin console's offshore section; the
   // Dispatcher additionally gets the (scoped) offshore submenu but not the
@@ -227,6 +231,18 @@ export async function Sidebar({
       href: "/legal",
       icon: "Gavel",
       subItems: legalSubmenu(Object.fromEntries(LEGAL_MENU_CAPS.map((c) => [c, legalLevel(legal, c)])) as LegalMenuLevels),
+    });
+  }
+  // MyCompliance: shown only to people on the MyCompliance access list.
+  if (!cmp.member && cmp.mfaPending) {
+    links.push({ name: "MyCompliance", href: "/account/mfa?next=%2Fcompliance", icon: "ShieldCheck" });
+  }
+  if (cmp.member) {
+    links.push({
+      name: "MyCompliance",
+      href: "/compliance",
+      icon: "ShieldCheck",
+      subItems: complianceSubmenu(Object.fromEntries(CMP_MENU_CAPS.map((c) => [c, cmpLevel(cmp, c)])) as CmpMenuLevels),
     });
   }
 

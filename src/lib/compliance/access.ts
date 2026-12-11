@@ -1,0 +1,105 @@
+import "server-only";
+import { cache } from "react";
+import { notFound, redirect } from "next/navigation";
+import { createClient } from "@/lib/supabase/server";
+import { getCachedUser } from "@/lib/auth";
+
+/**
+ * Who the signed-in user is in MyCompliance. Only an active grant on the
+ * MyCompliance access list counts: no portal role gives anything here. Each
+ * grant has a role (capability → all / assigned / none) and the departments it
+ * covers; the database checks every row on every read.
+ */
+
+export type CmpLevel = "all" | "assigned" | "none";
+export type CmpCap =
+  | "obligations.view"
+  | "obligations.edit"
+  | "obligations.approve"
+  | "sources.view"
+  | "sources.manage"
+  | "sources.validate"
+  | "evidence.verify"
+  | "reports.view"
+  | "reports.export"
+  | "escalation.receive"
+  | "access.manage"
+  | "log.view";
+
+export const CMP_CAPS: { cap: CmpCap; label: string }[] = [
+  { cap: "obligations.view", label: "See obligations (Assigned = own + grant departments)" },
+  { cap: "obligations.edit", label: "Register / edit obligations (Assigned = grant departments)" },
+  { cap: "obligations.approve", label: "Validate, suspend, retire obligations" },
+  { cap: "sources.view", label: "See legal & regulatory sources" },
+  { cap: "sources.manage", label: "Register sources and clauses" },
+  { cap: "sources.validate", label: "Approve applicability / interpretation (Legal)" },
+  { cap: "evidence.verify", label: "Verify evidence (Assigned = where named reviewer)" },
+  { cap: "reports.view", label: "Dashboards" },
+  { cap: "reports.export", label: "Export" },
+  { cap: "escalation.receive", label: "Receive critical escalations" },
+  { cap: "access.manage", label: "Manage access list & settings" },
+  { cap: "log.view", label: "Read audit trail" },
+];
+
+export interface CmpGrant {
+  role: string;
+  permissions: Partial<Record<CmpCap, CmpLevel>>;
+}
+
+export interface CmpAccess {
+  userId: string;
+  member: boolean;
+  mfaPending?: boolean;
+  roles: string[];
+  departments: string[];
+  grants: CmpGrant[];
+}
+
+const RANK: Record<CmpLevel, number> = { all: 2, assigned: 1, none: 0 };
+
+export const getCmpAccess = cache(async (): Promise<CmpAccess> => {
+  const user = await getCachedUser();
+  if (!user) return { userId: "", member: false, roles: [], departments: [], grants: [] };
+  const supabase = createClient();
+  const { data } = await supabase.rpc("cmp_my_access");
+  const d = (data ?? {}) as { member?: boolean; mfa_pending?: boolean; roles?: string[]; departments?: string[]; grants?: CmpGrant[] };
+  return { userId: user.id, member: !!d.member, mfaPending: !!d.mfa_pending, roles: d.roles ?? [], departments: d.departments ?? [], grants: d.grants ?? [] };
+});
+
+export function level(a: CmpAccess, cap: CmpCap): CmpLevel {
+  let best: CmpLevel = "none";
+  for (const g of a.grants) {
+    const l = (g.permissions[cap] ?? "none") as CmpLevel;
+    if (RANK[l] > RANK[best]) best = l;
+  }
+  return best;
+}
+
+/** Every MyCompliance page calls this first: no grant → "page not found", and the attempt is recorded. */
+export async function requireCmp(where: string): Promise<CmpAccess> {
+  const a = await getCmpAccess();
+  if (!a.member && a.mfaPending) redirect(`/account/mfa?next=${encodeURIComponent(where)}`);
+  if (!a.member) {
+    if (a.userId) {
+      const supabase = createClient();
+      await supabase.rpc("cmp_log", { p_event: "access_denied", p_entity: "module", p_detail: where });
+    }
+    notFound();
+  }
+  return a;
+}
+
+export async function requireCmpCap(where: string, cap: CmpCap, min: CmpLevel = "assigned"): Promise<CmpAccess> {
+  const a = await requireCmp(where);
+  if (RANK[level(a, cap)] < RANK[min]) {
+    const supabase = createClient();
+    await supabase.rpc("cmp_log", { p_event: "access_denied", p_entity: "page", p_detail: `${where} (needs ${cap})` });
+    notFound();
+  }
+  return a;
+}
+
+export async function cmpLog(event: string, entity: string, entityId?: string | null, ref?: string | null, detail?: string | null) {
+  const supabase = createClient();
+  await supabase.rpc("cmp_log", { p_event: event, p_entity: entity, p_entity_id: entityId ?? null, p_ref: ref ?? null, p_detail: detail ?? null });
+}

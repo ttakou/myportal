@@ -38,5 +38,10 @@ export async function GET(request: Request) {
   // MyLegal replies due on pre-litigation claims and on registered letters.
   const { data: registers, error: regErr } = await admin.rpc("legal_send_register_reminders", { p_today: today });
   if (regErr) return NextResponse.json({ ok: false, corporate: corporate ?? 0, error: regErr.message }, { status: 500 });
-  return NextResponse.json({ ok: true, sent: data ?? 0, reports: reports ?? 0, legal: legal ?? 0, advice: advice ?? 0, corporate: corporate ?? 0, registers: registers ?? 0 });
+  // MyCompliance: keep activities generated over the planning horizon, then remind owners and escalate overdue ones.
+  const { data: generated, error: genErr } = await admin.rpc("cmp_generate_all", { p_today: today });
+  if (genErr) return NextResponse.json({ ok: false, registers: registers ?? 0, error: genErr.message }, { status: 500 });
+  const { data: compliance, error: cmpErr } = await admin.rpc("cmp_send_reminders", { p_today: today });
+  if (cmpErr) return NextResponse.json({ ok: false, generated: generated ?? 0, error: cmpErr.message }, { status: 500 });
+  return NextResponse.json({ ok: true, sent: data ?? 0, reports: reports ?? 0, legal: legal ?? 0, advice: advice ?? 0, corporate: corporate ?? 0, registers: registers ?? 0, generated: generated ?? 0, compliance: compliance ?? 0 });
 }
