@@ -26,6 +26,13 @@ export function complianceSubmenu(l: CmpMenuLevels): CmpNavItem[] {
     );
   }
   if (has("obligations.edit")) items.push({ section: "Regulatory & contractual", key: "obligation-new", label: "New obligation", icon: "Plus", href: "/compliance/obligations/new" });
+  if (has("obligations.edit")) items.push({ section: "Regulatory & contractual", key: "import", label: "Import from Excel", icon: "FileSpreadsheet", href: "/compliance/obligations/import" });
+  if (has("obligations.view")) {
+    items.push(
+      { section: "Operational compliance", key: "permits", label: "Licenses & permits", icon: "BadgeCheck", href: "/compliance/permits", matchPrefix: true },
+      { section: "Assurance & monitoring", key: "exceptions", label: "Non-compliance & actions", icon: "TriangleAlert", href: "/compliance/exceptions", matchPrefix: true },
+    );
+  }
   if (has("sources.view")) items.push({ section: "Regulatory & contractual", key: "sources", label: "Legal & regulatory register", icon: "BookOpenText", href: "/compliance/sources", matchPrefix: true });
   if (l["access.manage"] === "all") items.push({ section: "Administration", key: "access", label: "Access & settings", icon: "KeyRound", href: "/compliance/access" });
   if (l["log.view"] === "all") items.push({ section: "Administration", key: "trail", label: "Audit trail", icon: "History", href: "/compliance/trail" });

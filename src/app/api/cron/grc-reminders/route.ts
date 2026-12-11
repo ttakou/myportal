@@ -43,5 +43,12 @@ export async function GET(request: Request) {
   if (genErr) return NextResponse.json({ ok: false, registers: registers ?? 0, error: genErr.message }, { status: 500 });
   const { data: compliance, error: cmpErr } = await admin.rpc("cmp_send_reminders", { p_today: today });
   if (cmpErr) return NextResponse.json({ ok: false, generated: generated ?? 0, error: cmpErr.message }, { status: 500 });
-  return NextResponse.json({ ok: true, sent: data ?? 0, reports: reports ?? 0, legal: legal ?? 0, advice: advice ?? 0, corporate: corporate ?? 0, registers: registers ?? 0, generated: generated ?? 0, compliance: compliance ?? 0 });
+  // MyCompliance: permit renewals, expiry exceptions and reminders; missed deadlines become non-compliances; overdue actions.
+  const { data: permits, error: prmErr } = await admin.rpc("cmp_permit_cycle", { p_today: today });
+  if (prmErr) return NextResponse.json({ ok: false, compliance: compliance ?? 0, error: prmErr.message }, { status: 500 });
+  const { data: exceptions, error: excErr } = await admin.rpc("cmp_auto_exceptions", { p_today: today });
+  if (excErr) return NextResponse.json({ ok: false, permits: permits ?? 0, error: excErr.message }, { status: 500 });
+  const { data: actionsDue, error: actErr } = await admin.rpc("cmp_action_reminders", { p_today: today });
+  if (actErr) return NextResponse.json({ ok: false, exceptions: exceptions ?? 0, error: actErr.message }, { status: 500 });
+  return NextResponse.json({ ok: true, sent: data ?? 0, reports: reports ?? 0, legal: legal ?? 0, advice: advice ?? 0, corporate: corporate ?? 0, registers: registers ?? 0, generated: generated ?? 0, compliance: compliance ?? 0, permits: permits ?? 0, exceptions: exceptions ?? 0, actionsDue: actionsDue ?? 0 });
 }

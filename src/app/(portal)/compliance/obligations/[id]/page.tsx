@@ -1,7 +1,9 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { cmpLog, level, requireCmp } from "@/lib/compliance/access";
-import { getObligation, getSettings, listClauseOptions, listMembers } from "@/lib/compliance/data";
+import { getObligation, getSettings, listClauseOptions, listExceptions, listMembers, listPermits } from "@/lib/compliance/data";
+import { EXCEPTION_STATUS_LABEL } from "@/lib/compliance/stage2";
+import { PermitLinker } from "../../_components/stage2-forms";
 import { createClient } from "@/lib/supabase/server";
 import { deadlineFlag, FREQUENCY_LABEL, SEVERITY_LABEL } from "@/lib/compliance/rules";
 import { Card, Flag, fmtDate, fmtDateTime, OccurrenceStatus, SeverityBadge, StatusBadge, today as todayIn } from "../../_components/ui";
@@ -21,12 +23,16 @@ export default async function ObligationWorkspace({ params, searchParams }: { pa
   }
   await cmpLog("view", "cmp_obligations", o.id, o.ref, "Opened the obligation");
   const supabase = createClient();
-  const [{ data: editable }, settings, members, clauseOptions] = await Promise.all([
+  const [{ data: editable }, settings, members, clauseOptions, permits, exceptions] = await Promise.all([
     supabase.rpc("cmp_obligation_editable", { p_id: o.id }),
     getSettings(),
     listMembers(),
     listClauseOptions(),
+    listPermits(),
+    listExceptions({ obligationId: o.id }),
   ]);
+  const permitId = o.permit_id;
+  const permit = permits.find((p) => p.id === permitId);
   const canEdit = !!editable;
   const canApprove = level(access, "obligations.approve") !== "none";
   const canValidate = level(access, "sources.validate") !== "none";
@@ -37,10 +43,11 @@ export default async function ObligationWorkspace({ params, searchParams }: { pa
   const overdue = live.filter((x) => ["scheduled", "in_progress", "rejected", "submitted"].includes(x.status) && x.due_date < today);
   const done = live.filter((x) => ["verified", "remediated"].includes(x.status));
   const late = done.filter((x) => x.completed_late);
-  const tab = ["activities", "sources", "details", "history"].includes(sp.tab ?? "") ? (sp.tab as string) : "activities";
+  const tab = ["activities", "sources", "exceptions", "details", "history"].includes(sp.tab ?? "") ? (sp.tab as string) : "activities";
   const tabs = [
     { key: "activities", label: "Activities", count: live.length },
     { key: "sources", label: "Source clauses", count: o.clauses.length },
+    { key: "exceptions", label: "Non-compliance", count: exceptions.filter((e) => !["closed", "cancelled"].includes(e.status)).length },
     { key: "details", label: "Details", count: 0 },
     { key: "history", label: "Versions", count: o.versions.length },
   ];
@@ -135,6 +142,27 @@ export default async function ObligationWorkspace({ params, searchParams }: { pa
             {o.clauses.length === 0 && <li className="py-2 text-muted-foreground">No clause linked: the obligation cannot be approved without one.</li>}
           </ul>
           {canEdit && !closed && <ClauseLinker obligationId={o.id} options={clauseOptions.filter((c) => !o.clauses.some((x) => x.clause_id === c.id))} />}
+        </Card>
+      )}
+
+      {tab === "exceptions" && (
+        <Card title={`Non-compliance · ${exceptions.length}`} actions={<Link href="/compliance/exceptions" className="text-xs underline">Register</Link>}>
+          <ul className="divide-y text-sm">
+            {exceptions.map((e) => (
+              <li key={e.id} className="flex flex-wrap justify-between gap-2 py-1.5">
+                <Link href={`/compliance/exceptions/${e.id}`} className="hover:underline">{e.ref} · {e.title}</Link>
+                <span className="text-xs text-muted-foreground">{fmtDate(e.detected_on)} · {EXCEPTION_STATUS_LABEL[e.status]}</span>
+              </li>
+            ))}
+            {exceptions.length === 0 && <li className="py-1.5 text-muted-foreground">No breach recorded. Report one from the activity concerned.</li>}
+          </ul>
+        </Card>
+      )}
+
+      {tab === "details" && (
+        <Card title="Permit">
+          {permit ? <p className="mb-2 text-sm">Implements a condition of <Link href={`/compliance/permits/${permit.id}`} className="font-medium underline">{permit.ref} · {permit.title}</Link></p> : <p className="mb-2 text-sm text-muted-foreground">Not linked to a permit.</p>}
+          {canEdit && !closed && <PermitLinker obligationId={o.id} current={permitId} permits={permits.filter((p) => !["superseded", "surrendered"].includes(p.status)).map((p) => ({ id: p.id, label: `${p.ref} · ${p.title}` }))} />}
         </Card>
       )}
 

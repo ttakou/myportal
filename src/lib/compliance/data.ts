@@ -23,6 +23,8 @@ export interface CmpSettings {
   reminderDays: number[];
   dueSoonDays: number;
   horizonMonths: number;
+  autoExceptionAfterDays: number;
+  autoExceptionSeverities: string[];
 }
 
 export async function getSettings(): Promise<CmpSettings> {
@@ -36,6 +38,8 @@ export async function getSettings(): Promise<CmpSettings> {
     reminderDays: (data?.reminder_days as number[]) ?? [90, 60, 30, 15, 7, 3, 1],
     dueSoonDays: (data?.due_soon_days as number) ?? 30,
     horizonMonths: (data?.horizon_months as number) ?? 12,
+    autoExceptionAfterDays: (data?.auto_exception_after_days as number) ?? 7,
+    autoExceptionSeverities: (data?.auto_exception_severities as string[]) ?? ["high", "critical"],
   };
 }
 
@@ -104,7 +108,7 @@ export interface Obligation {
   department: string; authority: string | null; owner_id: string | null; deputy_id: string | null; reviewer_id: string | null;
   owner_name: string | null; deputy_name: string | null; reviewer_name: string | null;
   frequency: string; first_due: string | null; effective_from: string | null; effective_to: string | null; evidence_criteria: string | null;
-  severity: string; mandatory: boolean; exposure_amount: number | null; exposure_currency: string | null; status: string; version: number;
+  severity: string; mandatory: boolean; exposure_amount: number | null; exposure_currency: string | null; status: string; version: number; permit_id: string | null;
   approved_by_name: string | null; approved_at: string | null; review_required: boolean; review_reason: string | null; status_reason: string | null;
   created_by: string | null; created_at: string; updated_at: string;
 }
@@ -181,7 +185,7 @@ export async function listOccurrences(f: { from?: string; to?: string } = {}): P
   const supabase = createClient();
   let q = supabase
     .from("cmp_occurrences")
-    .select("*, v:profiles!cmp_occurrences_verified_by_fkey(full_name, email), ob:cmp_obligations!inner(ref, title, department, severity, category, owner_id, deputy_id, reviewer_id, status, o:profiles!cmp_obligations_owner_id_fkey(full_name, email))")
+    .select("*, v:profiles!cmp_occurrences_verified_by_fkey(full_name, email), ob:cmp_obligations!cmp_occurrences_obligation_id_fkey!inner(ref, title, department, severity, category, owner_id, deputy_id, reviewer_id, status, o:profiles!cmp_obligations_owner_id_fkey(full_name, email))")
     .order("due_date")
     .limit(10000);
   if (f.from) q = q.gte("due_date", f.from);
@@ -318,4 +322,137 @@ export async function getTrail(f: { event?: string; entity?: string; q?: string;
   const nameOf = new Map(((people ?? []) as Row[]).map((p) => [String(p.id), String(p.full_name || p.email || "—")]));
   const rows = ((data ?? []) as Row[]).map((r) => ({ ...(r as TrailEntry), actor: r.actor_id ? nameOf.get(String(r.actor_id)) ?? "Unknown user" : "System" }));
   return { rows: rows.slice(0, TRAIL_PAGE), more: rows.length > TRAIL_PAGE };
+}
+
+// ---------------------------------------------------------------------------
+// Licenses & permits (stage 2)
+// ---------------------------------------------------------------------------
+export interface Permit {
+  id: string; ref: string; title: string; permit_type: string; authority: string | null; permit_number: string | null; entity: string | null; asset: string | null;
+  department: string; owner_id: string | null; deputy_id: string | null; owner_name: string | null; deputy_name: string | null; required: boolean;
+  issue_date: string | null; expiry_date: string | null; renewal_lead_days: number; renewal_due: string | null; fees_amount: number | null; fees_currency: string | null;
+  conditions: string | null; status: string; status_reason: string | null; renewed_from_id: string | null; created_at: string;
+}
+export interface Renewal { id: string; opened_on: string; status: string; application_date: string | null; application_ref: string | null; new_permit_id: string | null; note: string | null; opened_by_name: string | null }
+
+const PERMIT_COLUMNS = "*, o:profiles!cmp_permits_owner_id_fkey(full_name, email), d:profiles!cmp_permits_deputy_id_fkey(full_name, email)";
+const toPermit = (x: Row): Permit => ({ ...(x as Permit), fees_amount: num(x.fees_amount), owner_name: x.o ? personName(x.o) : null, deputy_name: x.d ? personName(x.d) : null });
+
+export async function listPermits(): Promise<Permit[]> {
+  const supabase = createClient();
+  const { data } = await supabase.from("cmp_permits").select(PERMIT_COLUMNS).order("expiry_date", { ascending: true, nullsFirst: false }).limit(5000);
+  return ((data ?? []) as Row[]).map(toPermit);
+}
+
+export async function getPermit(id: string): Promise<(Permit & { renewals: Renewal[]; obligations: { id: string; ref: string; title: string; status: string }[]; history: Permit[] }) | null> {
+  if (!isUuid(id)) return null;
+  const supabase = createClient();
+  const { data } = await supabase.from("cmp_permits").select(PERMIT_COLUMNS).eq("id", id).maybeSingle();
+  if (!data) return null;
+  const [rn, ob, prev, next] = await Promise.all([
+    supabase.from("cmp_permit_renewals").select("*, b:profiles!cmp_permit_renewals_opened_by_fkey(full_name, email)").eq("permit_id", id).order("created_at", { ascending: false }),
+    supabase.from("cmp_obligations").select("id, ref, title, status").eq("permit_id", id).order("ref"),
+    data.renewed_from_id ? supabase.from("cmp_permits").select(PERMIT_COLUMNS).eq("id", data.renewed_from_id) : Promise.resolve({ data: [] as Row[] }),
+    supabase.from("cmp_permits").select(PERMIT_COLUMNS).eq("renewed_from_id", id),
+  ]);
+  return {
+    ...toPermit(data as Row),
+    renewals: ((rn.data ?? []) as Row[]).map((r) => ({ ...(r as Renewal), opened_by_name: r.b ? personName(r.b) : null })),
+    obligations: (ob.data ?? []) as { id: string; ref: string; title: string; status: string }[],
+    history: [...((prev.data ?? []) as Row[]), ...((next.data ?? []) as Row[])].map(toPermit),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Non-compliance and corrective actions (stage 2)
+// ---------------------------------------------------------------------------
+export interface Exception {
+  id: string; ref: string; title: string; description: string | null; source: string; occurrence_id: string | null; obligation_id: string | null; permit_id: string | null;
+  obligation_ref: string | null; permit_ref: string | null; department: string | null; detected_on: string; severity: string; root_cause: string | null;
+  actual_impact: string | null; potential_impact: string | null; containment: string | null; exposure_amount: number | null; exposure_currency: string | null;
+  penalty_amount: number | null; penalty_currency: string | null; owner_id: string | null; owner_name: string | null; due_date: string | null; status: string;
+  grc_ref: string | null; legal_ref: string | null; legal_referred_at: string | null; escalated_at: string | null; closure_note: string | null;
+  closed_by_name: string | null; closed_at: string | null; created_at: string;
+}
+export interface CorrectiveAction {
+  id: string; exception_id: string; title: string; detail: string | null; owner_id: string; owner_name: string; due_date: string; status: string;
+  completion_note: string | null; completed_by: string | null; completed_by_name: string | null; completed_at: string | null;
+  verified_by_name: string | null; verified_at: string | null; verification_note: string | null;
+}
+
+const EXC_COLUMNS =
+  "*, o:profiles!cmp_exceptions_owner_id_fkey(full_name, email), c:profiles!cmp_exceptions_closed_by_fkey(full_name, email), ob:cmp_obligations(ref), pm:cmp_permits(ref)";
+const toException = (x: Row): Exception => ({
+  ...(x as Exception),
+  exposure_amount: num(x.exposure_amount),
+  penalty_amount: num(x.penalty_amount),
+  owner_name: x.o ? personName(x.o) : null,
+  closed_by_name: x.c ? personName(x.c) : null,
+  obligation_ref: (one(x.ob)?.ref as string) ?? null,
+  permit_ref: (one(x.pm)?.ref as string) ?? null,
+});
+
+export async function listExceptions(f: { occurrenceId?: string; obligationId?: string; permitId?: string } = {}): Promise<Exception[]> {
+  const supabase = createClient();
+  let q = supabase.from("cmp_exceptions").select(EXC_COLUMNS).order("detected_on", { ascending: false }).order("ref", { ascending: false }).limit(5000);
+  if (f.occurrenceId) q = q.eq("occurrence_id", f.occurrenceId);
+  if (f.obligationId) q = q.eq("obligation_id", f.obligationId);
+  if (f.permitId) q = q.eq("permit_id", f.permitId);
+  const { data } = await q;
+  return ((data ?? []) as Row[]).map(toException);
+}
+
+export async function getException(id: string): Promise<(Exception & { actions: CorrectiveAction[] }) | null> {
+  if (!isUuid(id)) return null;
+  const supabase = createClient();
+  const { data } = await supabase.from("cmp_exceptions").select(EXC_COLUMNS).eq("id", id).maybeSingle();
+  if (!data) return null;
+  const { data: acts } = await supabase
+    .from("cmp_actions")
+    .select("*, o:profiles!cmp_actions_owner_id_fkey(full_name, email), c:profiles!cmp_actions_completed_by_fkey(full_name, email), v:profiles!cmp_actions_verified_by_fkey(full_name, email)")
+    .eq("exception_id", id)
+    .order("due_date");
+  return {
+    ...toException(data as Row),
+    actions: ((acts ?? []) as Row[]).map((a) => ({ ...(a as CorrectiveAction), owner_name: personName(a.o), completed_by_name: a.c ? personName(a.c) : null, verified_by_name: a.v ? personName(a.v) : null })),
+  };
+}
+
+export async function listMyActions(userId: string): Promise<(CorrectiveAction & { exception_ref: string })[]> {
+  const supabase = createClient();
+  const { data } = await supabase.from("cmp_actions").select("*, e:cmp_exceptions(ref)").eq("owner_id", userId).in("status", ["open", "done"]).order("due_date");
+  return ((data ?? []) as Row[]).map((a) => ({ ...(a as CorrectiveAction), owner_name: "", completed_by_name: null, verified_by_name: null, exception_ref: (one(a.e)?.ref as string) ?? "" }));
+}
+
+// ---------------------------------------------------------------------------
+// Due-date changes (stage 2)
+// ---------------------------------------------------------------------------
+export interface DueChange { id: string; occurrence_id: string; from_date: string; to_date: string; reason: string; requested_by: string; requested_by_name: string; requested_at: string; status: string; decided_by_name: string | null; decided_at: string | null; decision_note: string | null }
+
+export async function listDueChanges(f: { occurrenceId?: string; pendingOnly?: boolean } = {}): Promise<(DueChange & { obligation_ref: string; period_label: string })[]> {
+  const supabase = createClient();
+  let q = supabase
+    .from("cmp_due_changes")
+    .select("*, r:profiles!cmp_due_changes_requested_by_fkey(full_name, email), d:profiles!cmp_due_changes_decided_by_fkey(full_name, email), oc:cmp_occurrences(period_label, ob:cmp_obligations(ref))")
+    .order("requested_at", { ascending: false });
+  if (f.occurrenceId) q = q.eq("occurrence_id", f.occurrenceId);
+  if (f.pendingOnly) q = q.eq("status", "pending");
+  const { data } = await q;
+  return ((data ?? []) as Row[]).map((d) => {
+    const oc = one(d.oc) ?? {};
+    return { ...(d as DueChange), requested_by_name: personName(d.r), decided_by_name: d.d ? personName(d.d) : null, period_label: String(oc.period_label ?? ""), obligation_ref: String(one(oc.ob)?.ref ?? "") };
+  });
+}
+
+/** Files on a permit or a non-compliance record. */
+export async function listContainerFiles(container: "permit" | "exception", id: string) {
+  if (!isUuid(id)) return [];
+  const supabase = createClient();
+  const { data } = await supabase
+    .from("cmp_files")
+    .select("id, container_id, kind, original_filename, size_bytes, sha256, link_url, reference, uploaded_at, u:profiles!cmp_files_uploaded_by_fkey(full_name, email)")
+    .eq("container", container)
+    .eq("container_id", id)
+    .order("uploaded_at");
+  return ((data ?? []) as Row[]).map((f) => ({ ...(f as CmpFile & { container_id: string }), size_bytes: num(f.size_bytes), uploaded_by_name: personName(f.u) }));
 }

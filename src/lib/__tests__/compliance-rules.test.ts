@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { computeKpis, deadlineFlag } from "@/lib/compliance/rules";
+import { permitFlag } from "@/lib/compliance/stage2";
 
 describe("MyCompliance deadline flags", () => {
   const today = "2026-12-11";
@@ -57,5 +58,18 @@ describe("MyCompliance indicators", () => {
     const k = computeKpis({ occurrences: [], obligations: [] }, "2026-12-11");
     expect(k.onTime).toBeNull();
     expect(k.ownership).toBeNull();
+  });
+});
+
+
+describe("MyCompliance permit status", () => {
+  const today = "2026-12-11";
+  it("flags expiry, renewal threshold and history", () => {
+    expect(permitFlag({ status: "active", expiry_date: "2026-12-01", renewal_due: "2026-09-02" }, today)).toBe("expired");
+    expect(permitFlag({ status: "renewal_in_progress", expiry_date: "2027-02-01", renewal_due: "2026-11-03" }, today)).toBe("renewal_due");
+    expect(permitFlag({ status: "active", expiry_date: "2027-02-01", renewal_due: "2027-01-31" }, today)).toBe("expiring");
+    expect(permitFlag({ status: "active", expiry_date: "2028-01-01", renewal_due: "2027-10-03" }, today)).toBe("valid");
+    expect(permitFlag({ status: "active", expiry_date: null, renewal_due: null }, today)).toBe("no_expiry");
+    expect(permitFlag({ status: "superseded", expiry_date: "2026-01-01", renewal_due: null }, today)).toBe("history");
   });
 });

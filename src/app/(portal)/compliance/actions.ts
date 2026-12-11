@@ -389,7 +389,7 @@ export async function setRoleMfa(roleKey: string, required: boolean): Promise<Ac
   return { ok: true };
 }
 
-export async function saveSettings(v: { departments: string[]; categories: string[]; entities: string[]; assets: string[]; reminderDays: string; dueSoonDays: number; horizonMonths: number }): Promise<ActionResult> {
+export async function saveSettings(v: { departments: string[]; categories: string[]; entities: string[]; assets: string[]; reminderDays: string; dueSoonDays: number; horizonMonths: number; autoExceptionAfterDays: number; autoExceptionSeverities: string[] }): Promise<ActionResult> {
   const a = await manager();
   if (!a) return NOT_ALLOWED;
   const list = (x: string[], max: number) => [...new Set((x ?? []).map((s) => clean(s, 120)).filter(Boolean))].slice(0, max);
@@ -398,13 +398,16 @@ export async function saveSettings(v: { departments: string[]; categories: strin
   const soon = Math.round(Number(v.dueSoonDays));
   const horizon = Math.round(Number(v.horizonMonths));
   if (!(soon >= 1 && soon <= 180) || !(horizon >= 1 && horizon <= 36)) return { ok: false, error: "Due-soon window 1–180 days; planning horizon 1–36 months." };
+  const autoDays = Math.round(Number(v.autoExceptionAfterDays));
+  if (!(autoDays >= 0 && autoDays <= 365)) return { ok: false, error: "Automatic non-compliance: 0 to 365 days after the due date." };
+  const autoSev = (v.autoExceptionSeverities ?? []).filter((x) => ["low", "medium", "high", "critical"].includes(x));
   const departments = list(v.departments, 60);
   const categories = list(v.categories, 60);
   if (!departments.length || !categories.length) return { ok: false, error: "Keep at least one department and one category." };
   const supabase = createClient();
   const { data, error } = await supabase
     .from("cmp_settings")
-    .update({ departments, categories, entities: list(v.entities, 60), assets: list(v.assets, 200), reminder_days: reminder.sort((x, y) => y - x), due_soon_days: soon, horizon_months: horizon })
+    .update({ departments, categories, entities: list(v.entities, 60), assets: list(v.assets, 200), reminder_days: reminder.sort((x, y) => y - x), due_soon_days: soon, horizon_months: horizon, auto_exception_after_days: autoDays, auto_exception_severities: autoSev })
     .eq("tenant_id", await tenantId())
     .select("tenant_id");
   if (error || !data?.length) return { ok: false, error: "Could not save." };
